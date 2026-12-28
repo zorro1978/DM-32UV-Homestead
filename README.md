@@ -35,19 +35,50 @@ Also carried from the same development line: Auto-Power, Check-In Watch, Coverag
 
 The Homestead settings live in their own flash sector. `sizeof(saved_t)` is unchanged at 2120 bytes, so channels, zones, contacts and encryption keys already on the radio are left alone when you install it.
 
-## Install with the codec-free browser installer
+## How to install it (the easy way)
 
-Use **`dm32uv-homestead-v1.8-installer.html`** from the GitHub Release (or build it yourself, see below). It is a single HTML file that runs in **Chrome or Edge** on a computer, over Web Serial.
+Takes about 10 minutes. You can't break the radio doing this. The part that lets you reinstall is never touched, so if anything goes wrong you just start over.
 
-**The installer contains no Baofeng voice codec.** WaveX does not ship Baofeng's proprietary AMBE+2 codec, and neither does this fork. In the installer, click **Get the free codec** or choose your own stock Baofeng DM-32 firmware file. The installer takes the codec out of that file on your own computer and writes it to the codec's slot on the radio.
+**What you need**
+- Your Baofeng DM-32UV with a **charged** battery
+- The programming cable that plugs into the side of the radio (K-plug)
+- A Windows, Mac or Linux computer with **Chrome** or **Edge** (Firefox and Safari won't work)
+- Baofeng's own firmware file for the DM-32 (a file ending in `.bin`). The installer pulls the digital voice part out of it, because we're not allowed to include that part ourselves.
 
-1. **Back up first.** While the radio still runs Baofeng firmware, save its calibration and channels with the backup page ([tools/dm32-backup.html](tools/dm32-backup.html), or <https://wavexradio.com/dm32/backup>).
-2. Close Baofeng CPS and CHIRP.
-3. Put the radio in update mode: turn it off, plug in the K-plug cable, then hold **PTT** and **SK1** while turning it on, until the green light shows.
-4. Open the installer, provide your stock Baofeng firmware file for the codec, click **Connect and install**, and pick the cable's serial port.
-5. When it finishes, turn the radio off and on again.
+**Step 1: Download two files**
+From the [Releases page](https://github.com/zorro1978/DM-32UV-Homestead/releases/latest), download `dm32uv-homestead-v1.8-installer.html` and `dm32-backup.html`. Save both somewhere easy to find, like your Desktop.
 
-To add your team to Fleet Guard, save each of their radios as a **Private Call** contact.
+**Step 2: Back up your radio (don't skip this)**
+1. Turn the radio on normally and plug in the cable.
+2. Double-click `dm32-backup.html` so it opens in Chrome or Edge.
+3. Click the button to connect, pick your cable from the list, and save the backup file it gives you.
+4. Keep that file safe. It holds your radio's channels and its factory tuning.
+
+**Step 3: Close other radio programs**
+If Baofeng CPS or CHIRP is open, close it. Only one program can use the cable at a time.
+
+**Step 4: Put the radio in update mode**
+1. Turn the radio **off**. Leave the cable plugged in.
+2. Press and hold **PTT** (the big talk button) and the small button right below it (**SK1**).
+3. While holding both, turn the radio on.
+4. When the **green light** comes on, let go. The screen stays dark, and that's normal.
+
+**Step 5: Install**
+1. Double-click `dm32uv-homestead-v1.8-installer.html` so it opens in Chrome or Edge.
+2. Under **1. Choose what to install**, keep **WaveX 1.8-homestead** picked, then choose your Baofeng `.bin` file.
+3. Tick the box that says you have a backup.
+4. Click **Connect and install**, then pick your cable from the list.
+5. Wait 1 to 2 minutes. **Don't unplug anything or turn off the radio** until it says it's done.
+
+**Step 6: Restart**
+Turn the radio off, then back on. That's it. Your channels, contacts and keys are still there.
+
+**If something goes wrong**
+- **Your cable doesn't show up in the list:** unplug it and plug it back in. On Windows, cheap cables may need the CH340 driver.
+- **The install stopped partway:** nothing's lost. Do Step 4 again and run the install again.
+- **You want to go back to stock Baofeng:** do Step 4, then in the installer pick **A firmware file** and choose Baofeng's `.bin` file. Use the version your radio came with. Newer radios came with 01.050.
+
+**Optional: Fleet Guard for a family or team.** In each radio's contacts, add every other radio as a **Private Call** contact with its DMR ID. Fleet Guard then trusts only those radios.
 
 ## Build from source
 
