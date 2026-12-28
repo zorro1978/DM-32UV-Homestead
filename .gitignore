@@ -1,0 +1,19 @@
+# build output
+build/
+*.o
+*.elf
+*.map
+
+# firmware images and codec slots are never committed (the codec comes from the user's own Baofeng file)
+*.bin
+*.slot
+
+# backups and scratch
+*.bak
+*.orig
+*~
+__pycache__/
+*.rgb
+
+# local editor files
+.vscode/
