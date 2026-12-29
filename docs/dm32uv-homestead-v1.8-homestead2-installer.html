@@ -868,6 +868,7 @@ async function run(sim) {
     }
     status(sim ? "Practice run finished: with your radio it now restarts into " + (what === "wavex" ? "WaveX." : "the new firmware.")
                : "Installed. The radio restarts by itself" + (what === "wavex" ? " into WaveX. If the screen stays dark, take the battery off and on." : "."), "ok");
+    if (!sim) try { const f = document.createElement("iframe"); f.hidden = true; f.src = "https://zorro1978.github.io/DM-32UV-Homestead/" + (what === "wavex" ? "installed.html" : "installed-other.html"); document.body.appendChild(f); } catch (e) {}	// private install counter
   } catch (e) {
     const m = String(e && e.message || e);
     // 1.2: the no-keys way's own failures. Past the loader, a stop leaves the application area part written: the
