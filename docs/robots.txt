@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://zorro1978.github.io/DM-32UV-Homestead/sitemap.xml
