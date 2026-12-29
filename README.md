@@ -14,9 +14,9 @@ Current version: **`1.8-homestead2`** · [![Ko-fi](https://img.shields.io/badge/
 
 ## What's new in 1.8-homestead2
 
-- **GPS stays locked while receiving or scanning** (upstream WaveX [PR #287](https://github.com/uv32-wavex/wavex-dm32/pull/287) by Jon Schulman, `jonnyborbs`). Previously, busy main-loop passes could drop GPS bytes and make the radio falsely show "No fix" even with satellites locked. GPS bytes are now queued during slow work, and Radio Check shows `GPS err` counters if any bytes are ever lost.
-- **FM squelch no longer sticks open after a strong signal** (upstream WaveX [PR #263](https://github.com/uv32-wavex/wavex-dm32/pull/263) by `wvunderground` / KC8TAI, fixes #259). On noisy channels, a carrier hold now releases within about 2 seconds once the signal is gone instead of staying open until you change channels.
-- **UV-32 Live Homing over FM TEXT.** Live Homing can now target a Baofeng UV-32 running WaveX/Homestead on a shared FM channel using WaveX TEXT position pings (`UV-32 (FM TEXT)` target in **Farm Tools → Live Homing**).
+- **GPS stays locked while receiving or scanning.** Before, the radio could drop GPS data while it was busy and show "No fix" even with satellites locked. Radio Check now shows a `GPS err` count if any data is ever lost. *(From upstream WaveX [PR #287](https://github.com/uv32-wavex/wavex-dm32/pull/287) by Jon Schulman, jonnyborbs.)*
+- **FM squelch no longer sticks open after a strong signal.** It now closes within about 2 seconds once the signal is gone, instead of staying open until you change channels. *(From upstream WaveX [PR #263](https://github.com/uv32-wavex/wavex-dm32/pull/263) by wvunderground, KC8TAI.)*
+- **Groundwork for UV-32 homing.** Live Homing can now find a Baofeng UV-32 over FM text messages. That needs the upcoming UV-32 Homestead firmware on the UV-32 side.
 
 ## What Homestead adds on top of WaveX 1.8
 

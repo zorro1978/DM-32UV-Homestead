@@ -57,9 +57,9 @@
 <section id="whats-new">
   <h2>What&rsquo;s new in 1.8-homestead2</h2>
   <ul class="needs">
-    <li><strong>GPS stays locked while receiving or scanning</strong> &mdash; buffers GPS UART bytes during busy screen redraws and receive passes so the fix doesn&rsquo;t falsely drop to &ldquo;No fix&rdquo; (upstream WaveX <a href="https://github.com/uv32-wavex/wavex-dm32/pull/287">PR #287</a> by Jon Schulman / <code>jonnyborbs</code>).</li>
-    <li><strong>FM squelch no longer sticks open after a strong signal</strong> &mdash; releases the squelch hold within about 2 seconds on noisy FM channels once the signal drops (upstream WaveX <a href="https://github.com/uv32-wavex/wavex-dm32/pull/263">PR #263</a> by <code>wvunderground</code> / KC8TAI).</li>
-    <li><strong>UV-32 Live Homing over FM TEXT</strong> &mdash; pick <strong>UV-32 (FM TEXT)</strong> in <strong>Farm Tools &rarr; Live Homing</strong> to exchange GPS position pings on a shared FM channel with a Baofeng UV-32 running WaveX/Homestead.</li>
+    <li><strong>GPS stays locked while receiving or scanning.</strong> Before, the radio could drop GPS data while it was busy and show "No fix" even with satellites locked. Radio Check now shows a <code>GPS err</code> count if any data is ever lost. <em>(From upstream WaveX <a href="https://github.com/uv32-wavex/wavex-dm32/pull/287">PR #287</a> by Jon Schulman, jonnyborbs.)</em></li>
+    <li><strong>FM squelch no longer sticks open after a strong signal.</strong> It now closes within about 2 seconds once the signal is gone, instead of staying open until you change channels. <em>(From upstream WaveX <a href="https://github.com/uv32-wavex/wavex-dm32/pull/263">PR #263</a> by wvunderground, KC8TAI.)</em></li>
+    <li><strong>Groundwork for UV-32 homing.</strong> Live Homing can now find a Baofeng UV-32 over FM text messages. That needs the upcoming UV-32 Homestead firmware on the UV-32 side.</li>
   </ul>
 </section>
 
