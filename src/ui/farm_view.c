@@ -76,6 +76,11 @@ typedef struct { uint32_t id; char name[18]; } tgt_t;
 static int collect_targets(tgt_t *out, int maxn)
 {
 	int n = 0;
+	if (!radio_digital() && n < maxn) {
+		out[n].id = FARM_UV32_TARGET_ID;
+		strcpy(out[n].name, "UV-32 (FM TEXT)");
+		n++;
+	}
 	int cn = contacts_count();
 	for (int i = 0; i < cn && n < maxn; i++) {
 		contact_t c;
@@ -96,6 +101,11 @@ static int collect_targets(tgt_t *out, int maxn)
 			put_caller(out[n].name, dmr_last.src, 0);
 			n++;
 		}
+	}
+	if (radio_digital() && n < maxn) {
+		out[n].id = FARM_UV32_TARGET_ID;
+		strcpy(out[n].name, "UV-32 (FM TEXT)");
+		n++;
 	}
 	return n;
 }
@@ -202,7 +212,7 @@ static void draw_menu(void)
 	if (fv_sel < fv_top) fv_top = fv_sel;
 	if (fv_sel >= fv_top + FV_MENU_VIS) fv_top = fv_sel - FV_MENU_VIS + 1;
 
-	char sub[40], *sp = put_s(sub, "1.8-homestead  ");
+	char sub[40], *sp = put_s(sub, "1.8-homestead2  ");
 	sp = put_u(sp, (uint32_t)(fv_sel + 1), 1, ' ');
 	sp = put_s(sp, "/");
 	sp = put_u(sp, FV_MENU_N, 1, ' ');
@@ -1211,7 +1221,10 @@ static void draw_homing(void)
 
 	char sub[36], nm[18];
 	uint32_t tid = hm->active ? hm->target_id : (nt ? tgts[fv_tgt_sel].id : 0);
-	if (tid) put_caller(nm, tid, 0); else strcpy(nm, "No Target");
+	if (FARM_IS_UV32_ID(tid)) {
+		if (tid & 0xFFu) { char *np = put_s(nm, "UV-32 #"); put_u(np, tid & 0xFFu, 1, ' '); }
+		else strcpy(nm, "UV-32 (FM TEXT)");
+	} else if (tid) put_caller(nm, tid, 0); else strcpy(nm, "No Target");
 	char *sp = put_s(sub, nm); sp = put_s(sp, "  ("); sp = put_u(sp, hm->iv_sec, 1, ' '); put_s(sp, "s ping)");
 	draw_header_box("Live Homing", sub);
 
@@ -1227,7 +1240,7 @@ static void draw_homing(void)
 
 	if (!hm->has_fix) {
 		gfx_text_c(&f_med, SAFE_W / 2, 130, "PINGING...", C_CYAN, C_CARD);
-		gfx_text_c(&f_tiny, SAFE_W / 2, 166, "Waiting for encrypted GPS", C_DIM, C_CARD);
+		gfx_text_c(&f_tiny, SAFE_W / 2, 166, FARM_IS_UV32_ID(tid) ? "Waiting for FM TEXT GPS" : "Waiting for encrypted GPS", C_DIM, C_CARD);
 		gfx_text_c(&f_tiny, SAFE_W / 2, 196, "OK = Ping Now   Back = Stop", C_DIM, C_CARD);
 		draw_softkeys("Ping", "Stop");
 		return;

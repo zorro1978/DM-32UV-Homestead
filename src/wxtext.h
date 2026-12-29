@@ -24,3 +24,8 @@ void wxtext_samples_hp(const int16_t *x, int n);	// the normal FM audio (300 Hz 
 int wxtext_send(const char *t);			// 0 if one is still going
 int wxtext_poll(uint32_t ms, int channel_busy);	// 1: send the queued packet now (the physical layer)
 int wxtext_chunk(uint8_t out[36]);
+// 1.8-homestead2: UV-32 <-> DM-32 Live Homing over WaveX TEXT ("@?" / "@+ddd.ddddd,+ddd.ddddd")
+int wxtext_parse_pos(const char *s, int n, int32_t *lat_e5, int32_t *lon_e5);
+void wxtext_fmt_pos(char out[23], int32_t lat_e5, int32_t lon_e5);
+int wxtext_take_homing_pos(uint8_t *from_out, int32_t *lat_e5, int32_t *lon_e5);
+int wxtext_take_homing_req(uint8_t *from_out);

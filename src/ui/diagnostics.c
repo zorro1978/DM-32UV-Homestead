@@ -101,17 +101,21 @@ void radiochk_draw(int full)
 	if (board_uart_div != 45) { p = put_s(p, " "); p = put_u(p, board_sys_mhz, 1, ' '); p = put_s(p, "/"); p = put_u(p, board_uart_div, 1, ' '); }	// the clock / divisor, when odd
 	*p = 0;
 	RC_FIT(&f_small, 16, y, t, fm_chip_status() == 0 ? C_RED : board_uart_div != 45 || port_errors() ? C_ORANGE : C_TEXT, 206); y += 24;
+	p = t;
+	if (gps.lost || gps.bad) {		// #282 (PR #287, Jon Schulman): GPS bytes lost (times) / damaged lines, since power on
+		p = put_s(p, "GPS err "); p = put_u(p, gps.lost, 1, ' '); *p++ = '/'; p = put_u(p, gps.bad, 1, ' '); p = put_s(p, "  ");
+	}
 	if (rv.mode == 2 && dsp_load) {		// EA7JRS: P25: the DSP time by part (demodulator, codes, vocoder)
-		p = put_s(t, "DSP "); p = put_u(p, dsp_load, 1, ' '); p = put_s(p, "%  dem "); p = put_u(p, p25_load[0], 1, ' ');
+		p = put_s(p, "DSP "); p = put_u(p, dsp_load, 1, ' '); p = put_s(p, "%  dem "); p = put_u(p, p25_load[0], 1, ' ');
 		p = put_s(p, " fec "); p = put_u(p, p25_load[1], 1, ' '); p = put_s(p, " voc "); put_u(p, p25_load[2], 1, ' ');
 	} else {
-		p = put_s(t, "Batt ADC "); p = put_u(p, (uint32_t)(rv.battery_raw < 0 ? 0 : rv.battery_raw), 1, ' ');
+		p = put_s(p, "Batt ADC "); p = put_u(p, (uint32_t)(rv.battery_raw < 0 ? 0 : rv.battery_raw), 1, ' ');
 		// 1.8-homestead9: resting voltage and the lowest voltage under transmit load in the last transmission
 		p = put_s(p, "  "); if (rv.battery_mv) { p = put_fix(p, rv.battery_mv / 10, 2); p = put_s(p, "V"); } else p = put_s(p, "--");
 		p = put_s(p, " TX "); if (rv.battery_tx_mv) { p = put_fix(p, rv.battery_tx_mv / 10, 2); p = put_s(p, "V"); } else p = put_s(p, "--");
 		p = put_s(p, "  DSP "); p = put_u(p, dsp_load, 1, ' '); put_s(p, "%  ");
 	}
-	RC_ADD(&f_tiny, 12, y + 3, t, C_TEXT); y += 24;	// 1.8-homestead9: tiny font so resting V, TX-load V and DSP all fit
+	RC_FIT(&f_tiny, 12, y + 3, t, gps.lost ? C_ORANGE : C_TEXT, 210); y += 24;	// 1.8-homestead9 + PR #287
 	p = put_s(t, "Freq "); p = put_freq(p, rf.hz, 4); p = put_s(p, "  no-lock "); p = put_u(p, rf.pll_fail, 1, ' ');
 	// 1.7 test2 (GitHub #175, D-STAR heard broken live but clean in a repeater's echo): the last digital transmission's
 	// slots the modem found nothing queued for (it sent idle bytes there: a break in the stream), of those it sent

@@ -18,7 +18,7 @@
 <meta name="twitter:title" content="DM-32UV-Homestead Firmware for the Baofeng DM-32UV">
 <meta name="twitter:description" content="DM-32UV-Homestead Firmware is a free, GPL-3.0 fork of WaveX 1.8 for the Baofeng DM-32UV. Features, beginner install steps and a browser installer.">
 <meta name="twitter:image" content="https://zorro1978.github.io/DM-32UV-Homestead/img/og-image.png">
-<script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"DM-32UV-Homestead Firmware","applicationCategory":"Firmware","operatingSystem":"Baofeng DM-32UV","softwareVersion":"1.8-homestead","license":"https://www.gnu.org/licenses/gpl-3.0.html","url":"https://zorro1978.github.io/DM-32UV-Homestead/","downloadUrl":"https://github.com/zorro1978/DM-32UV-Homestead/releases/tag/v1.8-homestead","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"DM-32UV-Homestead Firmware","applicationCategory":"Firmware","operatingSystem":"Baofeng DM-32UV","softwareVersion":"1.8-homestead2","license":"https://www.gnu.org/licenses/gpl-3.0.html","url":"https://zorro1978.github.io/DM-32UV-Homestead/","downloadUrl":"https://github.com/zorro1978/DM-32UV-Homestead/releases/tag/v1.8-homestead2","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}}</script>
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="style.css">
 </head>
@@ -39,12 +39,12 @@
 
 <div class="hero" id="top">
   <div class="hero-inner">
-    <p class="eyebrow">Free firmware for the Baofeng DM-32UV &middot; Version 1.8-homestead</p>
+    <p class="eyebrow">Free firmware for the Baofeng DM-32UV &middot; Version 1.8-homestead2</p>
     <h1>DM-32UV-Homestead Firmware</h1>
     <p class="pitch">An independent fork of WaveX 1.8 for the Baofeng DM-32UV handheld. It adds a field and farm suite on top of everything WaveX already does: DMR, P25, NXDN, YSF, M17, D-STAR, APRS, GPS and the rest.</p>
     <p class="credit">Built on <a href="https://github.com/uv32-wavex/wavex-dm32">WaveX 1.8</a> by the WaveX authors and contributors. Homestead is not an official WaveX release.</p>
     <div class="buttons">
-      <a class="btn btn-primary" href="dm32uv-homestead-v1.8-installer.html">Install in your browser</a>
+      <a class="btn btn-primary" href="dm32uv-homestead-v1.8-homestead2-installer.html">Install in your browser</a>
       <a class="btn btn-secondary" href="https://github.com/zorro1978/DM-32UV-Homestead/releases/latest">Download</a>
       <a class="btn btn-ghost" href="https://github.com/zorro1978/DM-32UV-Homestead">GitHub</a>
     </div>
@@ -53,6 +53,15 @@
 </div>
 
 <main>
+
+<section id="whats-new">
+  <h2>What&rsquo;s new in 1.8-homestead2</h2>
+  <ul class="needs">
+    <li><strong>GPS stays locked while receiving or scanning</strong> &mdash; buffers GPS UART bytes during busy screen redraws and receive passes so the fix doesn&rsquo;t falsely drop to &ldquo;No fix&rdquo; (upstream WaveX <a href="https://github.com/uv32-wavex/wavex-dm32/pull/287">PR #287</a> by Jon Schulman / <code>jonnyborbs</code>).</li>
+    <li><strong>FM squelch no longer sticks open after a strong signal</strong> &mdash; releases the squelch hold within about 2 seconds on noisy FM channels once the signal drops (upstream WaveX <a href="https://github.com/uv32-wavex/wavex-dm32/pull/263">PR #263</a> by <code>wvunderground</code> / KC8TAI).</li>
+    <li><strong>UV-32 Live Homing over FM TEXT</strong> &mdash; pick <strong>UV-32 (FM TEXT)</strong> in <strong>Farm Tools &rarr; Live Homing</strong> to exchange GPS position pings on a shared FM channel with a Baofeng UV-32 running WaveX/Homestead.</li>
+  </ul>
+</section>
 
 <section id="features">
   <h2>What Homestead adds on top of WaveX 1.8</h2>
@@ -110,13 +119,13 @@
   <h2>How to install it (the easy way)</h2>
 
   <div class="hosted">
-    <p>The installer and the backup page are also on this website, so you can open them straight from here instead of downloading them: <a href="dm32uv-homestead-v1.8-installer.html">open the installer</a> &middot; <a href="dm32-backup.html">open the backup page</a>. They are the same files as on the Releases page. Use Chrome or Edge on a computer.</p>
+    <p>The installer and the backup page are also on this website, so you can open them straight from here instead of downloading them: <a href="dm32uv-homestead-v1.8-homestead2-installer.html">open the installer</a> &middot; <a href="dm32-backup.html">open the backup page</a>. They are the same files as on the Releases page. Use Chrome or Edge on a computer.</p>
   </div>
 
   <ol class="steps">
     <li>
       <h3>Step 1: Download two files</h3>
-      <p>From the <a href="https://github.com/zorro1978/DM-32UV-Homestead/releases/latest">Releases page</a>, download <code>dm32uv-homestead-v1.8-installer.html</code> and <code>dm32-backup.html</code>. Save both somewhere easy to find, like your Desktop.</p>
+      <p>From the <a href="https://github.com/zorro1978/DM-32UV-Homestead/releases/latest">Releases page</a>, download <code>dm32uv-homestead-v1.8-homestead2-installer.html</code> and <code>dm32-backup.html</code>. Save both somewhere easy to find, like your Desktop.</p>
     </li>
     <li>
       <h3>Step 2: Back up your radio (don&rsquo;t skip this)</h3>
@@ -143,8 +152,8 @@
     <li>
       <h3>Step 5: Install</h3>
       <ol>
-        <li>Double-click <code>dm32uv-homestead-v1.8-installer.html</code> so it opens in Chrome or Edge.</li>
-        <li>Under <strong>1. Choose what to install</strong>, keep <strong>WaveX 1.8-homestead</strong> picked, then choose your Baofeng <code>.bin</code> file.</li>
+        <li>Double-click <code>dm32uv-homestead-v1.8-homestead2-installer.html</code> so it opens in Chrome or Edge.</li>
+        <li>Under <strong>1. Choose what to install</strong>, keep <strong>WaveX 1.8-homestead2</strong> picked, then choose your Baofeng <code>.bin</code> file.</li>
         <li>Tick the box that says you have a backup. Also tick the red box that says you understand this is beta software.</li>
         <li>Click <strong>Connect and install</strong>, then pick your cable from the list.</li>
         <li>Wait 1 to 2 minutes. <strong>Don&rsquo;t unplug anything or turn off the radio</strong> until it says it&rsquo;s done.</li>

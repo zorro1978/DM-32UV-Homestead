@@ -62,6 +62,74 @@ static uint8_t rx[32];
 static uint8_t join[50], join_have, join_from, join_id, join_total;
 static int reply_due; static uint8_t reply_to, reply_id; static uint32_t reply_at;
 static uint32_t now_ms;
+static uint8_t h_pos_due, h_pos_from, h_req_due, h_req_from;
+static int32_t h_lat_e5, h_lon_e5;
+
+static int parse_deg10(const char *p, int32_t *out)
+{
+	if ((p[0] != '+' && p[0] != '-') || p[4] != '.') return 0;
+	uint32_t v = 0;
+	for (int i = 1; i < 10; i++) {
+		if (i == 4) continue;
+		if (p[i] < '0' || p[i] > '9') return 0;
+		v = v * 10u + (uint32_t)(p[i] - '0');
+	}
+	*out = (p[0] == '-') ? -(int32_t)v : (int32_t)v;
+	return 1;
+}
+int wxtext_parse_pos(const char *s, int n, int32_t *lat_e5, int32_t *lon_e5)
+{
+	if (!s || n < 22) return 0;
+	for (int i = 0; i <= n - 22; i++) {
+		if (s[i] != '@' || s[i + 11] != ',') continue;
+		int32_t la = 0, lo = 0;
+		if (!parse_deg10(s + i + 1, &la) || !parse_deg10(s + i + 12, &lo)) continue;
+		if (la < -9000000 || la > 9000000 || lo < -18000000 || lo > 18000000) continue;
+		if (lat_e5) *lat_e5 = la;
+		if (lon_e5) *lon_e5 = lo;
+		return 1;
+	}
+	return 0;
+}
+static void fmt_deg10(char *p, int32_t e5)
+{
+	p[0] = e5 < 0 ? '-' : '+';
+	uint32_t u = e5 < 0 ? (uint32_t)(-e5) : (uint32_t)e5;
+	uint32_t d = u / 100000u, f = u % 100000u;
+	p[1] = (char)('0' + (d / 100u) % 10u);
+	p[2] = (char)('0' + (d / 10u) % 10u);
+	p[3] = (char)('0' + d % 10u);
+	p[4] = '.';
+	p[5] = (char)('0' + (f / 10000u) % 10u);
+	p[6] = (char)('0' + (f / 1000u) % 10u);
+	p[7] = (char)('0' + (f / 100u) % 10u);
+	p[8] = (char)('0' + (f / 10u) % 10u);
+	p[9] = (char)('0' + f % 10u);
+}
+void wxtext_fmt_pos(char out[23], int32_t lat_e5, int32_t lon_e5)
+{
+	out[0] = '@';
+	fmt_deg10(out + 1, lat_e5);
+	out[11] = ',';
+	fmt_deg10(out + 12, lon_e5);
+	out[22] = 0;
+}
+int wxtext_take_homing_pos(uint8_t *from_out, int32_t *lat_e5, int32_t *lon_e5)
+{
+	if (!h_pos_due) return 0;
+	h_pos_due = 0;
+	if (from_out) *from_out = h_pos_from;
+	if (lat_e5) *lat_e5 = h_lat_e5;
+	if (lon_e5) *lon_e5 = h_lon_e5;
+	return 1;
+}
+int wxtext_take_homing_req(uint8_t *from_out)
+{
+	if (!h_req_due) return 0;
+	h_req_due = 0;
+	if (from_out) *from_out = h_req_from;
+	return 1;
+}
 
 static int check(uint8_t *p, const uint8_t *raw, int swap)
 {
@@ -97,6 +165,14 @@ static void take(void)
 		if (inbox_add) { char c[6] = { 'R', 'a', 'd', 'i', 'o', 0 }; char t[52]; memcpy(t, join, (size_t)n); t[n] = 0; inbox_add(IN_WAVEX, c, t); }	// (EA7JRS)
 		wxt.has_last = 1; wxt.last_from = from; wxt.last_id = id;
 		join_have = 0;
+		if (n >= 2 && join[0] == '@' && join[1] == '?') {
+			h_req_due = 1; h_req_from = from;
+		} else {
+			int32_t plat = 0, plon = 0;
+			if (wxtext_parse_pos((const char *)join, n, &plat, &plon)) {
+				h_pos_due = 1; h_pos_from = from; h_lat_e5 = plat; h_lon_e5 = plon;
+			}
+		}
 		reply_due = 1; reply_to = from; reply_id = id; reply_at = now_ms + 250 + (uint32_t)(total - 1 - part) * 1000;
 	}
 }

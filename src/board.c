@@ -18,7 +18,8 @@ void delay_us(uint32_t us)
 	while (now_ticks() - t0 < n) {}
 }
 
-void delay_ms(uint32_t ms) { while (ms--) delay_us(1000); }
+void gps_sample(void);		// below: the GPS read while waiting, so its bytes aren't lost (#282)
+void delay_ms(uint32_t ms) { while (ms--) { delay_us(1000); gps_sample(); } }
 
 uint32_t millis(void)
 {
@@ -398,8 +399,10 @@ void power_off(void)
 // ---- GPS: UART1 at 9600 baud, receive only; power on pin 0x2C (low = on) ----
 #include "gps.h"
 #define UART1 0x14040000u
+static uint8_t gps_up;			// set up: before that gps_sample leaves the UART alone
 void gps_power(int on)
 {
+	gps_up = on != 0;
 	pin_out(PIN_GPS_PWR, on ? 0 : 1);
 	if (on) {
 		U_LCR(UART1) = 0x83;
@@ -409,9 +412,22 @@ void gps_power(int on)
 		U_FCR(UART1) = 0x07;
 	}
 }
+// #282 ("No fix" while receiving or scanning, with the satellites there): the UART was read once a pass of the main loop.
+// A pass longer than its FIFO lasts lost bytes, the line failed its checksum, and 5 s without a good RMC is no fix
+void gps_sample(void)
+{
+	if (!gps_up) return;
+	for (int n = 0; n < 64; n++) {
+		uint32_t l = U_LSR(UART1);
+		if (l & 2u) gps.lost++;		// overrun
+		if (!(l & 1u)) break;
+		gps_rx((char)U_THR(UART1));
+	}
+}
 void gps_poll(void)
 {
-	for (int n = 0; n < 64 && (U_LSR(UART1) & 1u); n++) { char c = (char)U_THR(UART1); gps_byte(c); port_nmea(c); }
+	gps_sample();
+	for (int c; (c = gps_rx_get()) >= 0;) { gps_byte((char)c); port_nmea((char)c); }
 }
 
 // ---- Battery: ADC channel C, single scan; volts x 10 = raw / 8.32 ----

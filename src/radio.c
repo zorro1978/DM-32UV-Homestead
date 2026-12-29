@@ -2113,6 +2113,30 @@ static void duty_roll(void)
 void radio_duty_add(uint32_t ms) { duty_roll(); duty_b[duty_at % 36] += ms; }
 uint32_t radio_duty_ms(void) { duty_roll(); uint32_t s = 0; for (int i = 0; i < 36; i++) s += duty_b[i]; return s; }
 int radio_duty_ok(void) { if (radio_duty_ms() < 180000u) return 1; why = "Duty cycle: waiting (50% of 6 min used)"; return 0; }
+static void wxtext_homing_service(uint32_t ms)
+{
+	uint8_t hfrom = 0;
+	int32_t hlat = 0, hlon = 0;
+	if (wxtext_take_homing_pos(&hfrom, &hlat, &hlon)) {
+		farm_homing_update_pos(FARM_UV32_TARGET_ID | (uint32_t)hfrom,
+			gps.fix ? gps.lat_e5 : 0x7FFFFFFF,
+			gps.fix ? gps.lon_e5 : 0x7FFFFFFF,
+			hlat, hlon, 0, 16, farm_ms);
+		changed = 1;
+	}
+	if (wxtext_take_homing_req(&hfrom)) {
+		if (gps.fix && !wxt.sending) {
+			char pos[24];
+			wxtext_fmt_pos(pos, gps.lat_e5, gps.lon_e5);
+			wxtext_send(pos);
+		}
+	}
+	farm_homing_tick(ms);
+	uint32_t hdst = 0;
+	if (farm_homing_take_ping(&hdst)) {
+		if (!wxt.sending) wxtext_send("@?");
+	}
+}
 static void pump(uint32_t ms)
 {
 	// the Pager's samples come from the tap (radio_tick). 1.4: and every other tap's (P25, NXDN, dPMR, YSF, M17, D-STAR,
@@ -2125,7 +2149,7 @@ static void pump(uint32_t ms)
 	// before, it does no harm: only turning it on did); an app that needs the FM audio (SSTV) makes the channel FM first
 	int dmr = digital_now() == 1;
 	int want = dmr ? 0 : dec_mask | (rf.hz == aprs_freq || radio_kiss_here() ? DEC_APRS : 0)	// (EA7JRS, PR #107: and KISS on this channel)
-		 | (text_on == 2 && !digital_now() ? DEC_TEXT : 0)	// 1.2: Text alerts from the normal FM audio
+		 | ((text_on == 2 || farm_homing_active()) && !digital_now() ? DEC_TEXT : 0)	// 1.2 + 1.8-homestead2: Text alerts & UV-32 homing
 		 | (net_audio_on() && !digital_now() ? DEC_AUDIO : 0)	// someone listens on the computer
 		 | (noaa_ch(rf.hz) && !digital_now() ? DEC_SAME : 0);	// SAME on the NOAA channels
 	// 1.8 (GitHub #188: APRS packets heard but never decoded): with dual watch on, the decoders were off altogether, even
@@ -2139,6 +2163,7 @@ static void pump(uint32_t ms)
 		int ht = (want & DEC_TEXT) && wxtext_hush(), h = ht || (aprs_rx_busy && aprs_cfg.quiet);
 		if (h != hushed || h) { hushed = h; rf_mute(h); }
 		// texts in the background: replies and our messages go out from here
+		if (want & DEC_TEXT) wxtext_homing_service(ms);
 		if ((want & DEC_TEXT) && wxtext_poll(ms, rf.open && !ht)) { text_send_now(); return; }
 	}
 	if (!dmr) rf_decode(dec_on);
@@ -2717,6 +2742,7 @@ void radio_tick(uint32_t ms)
 			else if (tap_mode == 8) m17_samples(buf, n); else if (tap_mode == 9) dstar_samples(buf, n); else if (tap_mode == 10) pager_feed(buf, n);
 			else if (tap_mode == 11) { if (tone_sig) tonefind_samples(buf, n); } else if (tap_mode == 12) ssdvrx_samples(buf, n);
 			else if (tap_mode == 7) wxtext_samples(buf, n); else nxdn_samples(buf, n);
+			gps_sample();		// (#282: up to four halves a pass take longer than the GPS's UART can hold)
 			n = c7_audio_half(buf);
 		}
 		uint8_t on;
@@ -2795,6 +2821,7 @@ void radio_tick(uint32_t ms)
 			if (n) wxtext_samples(buf, n);
 			{ static int hushed; int h = wxtext_hush(); if (h != hushed) { hushed = h; rf_mute(h); } }	// no warble on the speaker
 			on = 0;
+			wxtext_homing_service(ms);
 			if (wxtext_poll(ms, 0)) text_send_now();	// a message (or our reply) to send now
 		}
 		else {

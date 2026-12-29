@@ -410,6 +410,8 @@ typedef struct {
 	uint16_t mi10;
 	int16_t bearing_deg;
 } farm_homing_t;
+#define FARM_UV32_TARGET_ID 0xFFFFFF00u
+#define FARM_IS_UV32_ID(id) (((id) & 0xFFFFFF00u) == FARM_UV32_TARGET_ID)
 void farm_homing_start(uint32_t target_id, uint32_t now_ms);
 void farm_homing_stop(void);
 int farm_homing_active(void);

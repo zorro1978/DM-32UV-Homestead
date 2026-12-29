@@ -1746,7 +1746,10 @@ void farm_homing_force_ping(void)
 int farm_homing_update_pos(uint32_t src_id, int32_t my_lat_e5, int32_t my_lon_e5,
                            int32_t tgt_lat_e5, int32_t tgt_lon_e5, uint8_t spd, uint8_t hdg16, uint32_t now_ms)
 {
-	if (!hom_st.active || src_id != hom_st.target_id) return 0;
+	if (!hom_st.active) return 0;
+	if (FARM_IS_UV32_ID(hom_st.target_id) && FARM_IS_UV32_ID(src_id)) {
+		hom_st.target_id = src_id;
+	} else if (src_id != hom_st.target_id) return 0;
 	hom_st.tgt_lat_e5 = tgt_lat_e5;
 	hom_st.tgt_lon_e5 = tgt_lon_e5;
 	hom_st.tgt_spd = spd;
