@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DM-32UV-Homestead Firmware for the Baofeng DM-32UV</title>
+<meta name="description" content="DM-32UV-Homestead Firmware is a free, GPL-3.0 fork of WaveX 1.8 for the Baofeng DM-32UV. Features, beginner install steps and a browser installer.">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <div class="topbar-inner">
+    <a class="brand" href="#top">DM-32UV-Homestead Firmware</a>
+    <nav aria-label="Sections">
+      <a href="#features">Features</a>
+      <a href="#before">Before you start</a>
+      <a href="#install">Install</a>
+      <a href="#faq">FAQ</a>
+      <a href="#credits">Credits</a>
+    </nav>
+  </div>
+</header>
+
+<div class="hero" id="top">
+  <div class="hero-inner">
+    <p class="eyebrow">Free firmware for the Baofeng DM-32UV &middot; Version 1.8-homestead</p>
+    <h1>DM-32UV-Homestead Firmware</h1>
+    <p class="pitch">An independent fork of WaveX 1.8 for the Baofeng DM-32UV handheld. It adds a field and farm suite on top of everything WaveX already does: DMR, P25, NXDN, YSF, M17, D-STAR, APRS, GPS and the rest.</p>
+    <p class="credit">Built on <a href="https://github.com/uv32-wavex/wavex-dm32">WaveX 1.8</a> by the WaveX authors and contributors. Homestead is not an official WaveX release.</p>
+    <div class="buttons">
+      <a class="btn btn-primary" href="dm32uv-homestead-v1.8-installer.html">Install in your browser</a>
+      <a class="btn btn-secondary" href="https://github.com/zorro1978/DM-32UV-Homestead/releases/latest">Download</a>
+      <a class="btn btn-ghost" href="https://github.com/zorro1978/DM-32UV-Homestead">GitHub</a>
+    </div>
+    <p class="browser-note">The installer runs in Chrome or Edge on a Windows, Mac or Linux computer. It won&rsquo;t work on phones, or in Firefox or Safari. On a phone, you can read these instructions and do the install later from a computer.</p>
+  </div>
+</div>
+
+<main>
+
+<section id="features">
+  <h2>What Homestead adds on top of WaveX 1.8</h2>
+  <p class="lead">Most of these live under <strong>Menu &rarr; Farm Tools</strong>.</p>
+
+  <figure class="strip">
+    <img src="img/field-ui-features.png" width="1524" height="368" alt="Homestead feature screens: Farm Tools menu, Voice Replay, Battery Diag, Fleet Guard, RFI Watch and Live Homing">
+    <figcaption>Homestead feature screens</figcaption>
+  </figure>
+  <div class="panels" aria-label="Homestead feature screens">
+    <img src="img/feature-1.png" width="252" height="368" alt="Farm Tools menu">
+    <img src="img/feature-2.png" width="252" height="368" alt="Voice Replay">
+    <img src="img/feature-3.png" width="252" height="368" alt="Battery Diag">
+    <img src="img/feature-4.png" width="252" height="368" alt="Fleet Guard">
+    <img src="img/feature-5.png" width="252" height="368" alt="RFI Watch">
+    <img src="img/feature-6.png" width="252" height="368" alt="Live Homing">
+  </div>
+
+  <ul class="features">
+    <li><h3>Last-Call AMBE+2 Voice Replay</h3><p>Keeps the last incoming DMR transmission (about 8 s of compressed AMBE+2 frames) in RAM. Press <strong>0</strong> on the idle Home screen, or open <strong>Farm Tools &rarr; Voice Replay</strong>, to play it back on the speaker. Playback is local and transmits nothing.</p></li>
+    <li><h3>Battery Cold-Sag Auto-Stepdown</h3><p>Compares battery voltage at idle with the voltage under transmit load. <strong>Farm Tools &rarr; Battery Diag</strong> rates the pack <code>OK</code>, <code>COLD</code> or <code>WEAK</code>. If a cold or worn pack sags below 6800 mV while transmitting, the radio steps TX power down (H&rarr;M&rarr;L) so the call finishes instead of the radio browning out. Link Check replies also carry the other radio&rsquo;s battery %.</p></li>
+    <li><h3>Fleet Guard allowlist and IV replay alert</h3><p>On encrypted channels, GPS ping auto-replies, Link Check, Send Pin and the other farm data messages are answered only when they decrypt correctly under AES-256 <strong>and</strong> come from a radio in the allowlist. The allowlist is <strong>your own Private Call contacts</strong>, so you set it up by adding your team&rsquo;s radios as Private Call contacts. If no Private Call contacts are saved, the ID check is skipped and only AES-256 authentication is enforced. Clear, wrong-key, unknown-ID and repeated-IV (replayed) traffic is counted as <code>UNAUTH</code> / <code>REPLAY</code> and recorded in the Activity Log. <strong>Farm Tools &rarr; Fleet Guard</strong>: OK toggles it, # resets the counters.</p></li>
+    <li><h3>Silent RFI Watch and Cross-Band Hop</h3><p>DMR goes quiet when interference swamps the channel. RFI Watch samples the idle noise floor and raises <code>RF JAM / RFI</code> when the noise stays high (about 8 s) with no valid DMR sync. Press <strong>#</strong> to hop to the next band in the cycle VHF1 &rarr; UHF1 &rarr; VHF2 &rarr; UHF2.</p></li>
+    <li><h3>Live Homing</h3><p>Locks onto a moving radio and shows a large arrow with distance, speed, heading and fix age. It refreshes with silent encrypted GPS pings every 30 or 60 s and chimes inside 50 m. Start it with <strong>6</strong> in Contacts / Talk Group, or from <strong>Farm Tools &rarr; Live Homing</strong>.</p></li>
+    <li><h3>Silent Link Check</h3><p>A one-tap, AES-256 authenticated probe (<strong>5</strong> in Contacts / Talk Group) that reports whether the other radio can hear you, with signal levels and battery.</p></li>
+    <li><h3>LRRP GPS Ping, with distance, bearing and speed</h3><p>Standard Motorola LRRP position requests (UDP 4001) with auto-reply. The Home screen caller line and the Last Talker banner show distance and bearing.</p></li>
+    <li><h3>GPS Geofence</h3><p>Alerts when a tracked radio leaves or enters a radius around a saved point.</p></li>
+    <li><h3>Breadcrumbs</h3><p>A short position trail for each radio, with a movement direction.</p></li>
+    <li><h3>Saved Waypoints and Send Pin</h3><p>Save positions on the radio, get guidance back to one, and send a saved pin to another radio as an encrypted waypoint.</p></li>
+    <li><h3>Offline Sunrise/Sunset and Auto-Sunset Night Mode</h3><p>Calculates sunrise and sunset from the GPS position and date with no network, and can dim the screen and soften chimes automatically after sunset.</p></li>
+    <li><h3>Solo Auto-Echo</h3><p>Replies to a lone radio&rsquo;s transmission with the signal level it was heard at, so you can check coverage by yourself.</p></li>
+    <li><h3>Missed Activity Log</h3><p>An 8-entry newest-first log of missed calls, pings, alerts and Fleet Guard events.</p></li>
+    <li><h3>Issue #260 TX power fix</h3><p>The TX power actually in use is shown and applied consistently (L/M/H badges, SK2 toggle).</p></li>
+  </ul>
+
+  <p class="carried">Also carried from the same development line: Auto-Power, Check-In Watch, Coverage Map, Find-Radio Beacon, Status Pings, encrypted Distress, Last Talker, TG reply, per-zone last channel, low-battery warning and the received-emergency alarm. The start-up screen is upstream WaveX 1.8&rsquo;s original WaveX logo.</p>
+
+  <h3>Settings storage</h3>
+  <p>The Homestead settings live in their own flash sector. <code>sizeof(saved_t)</code> is unchanged at 2120 bytes, so channels, zones, contacts and encryption keys already on the radio are left alone when you install it.</p>
+</section>
+
+<section id="before">
+  <h2>Before you start</h2>
+  <p>Takes about 10 minutes. You can&rsquo;t break the radio doing this. The part that lets you reinstall is never touched, so if anything goes wrong you just start over.</p>
+  <p><strong>What you need</strong></p>
+  <ul class="needs">
+    <li>Your Baofeng DM-32UV with a <strong>charged</strong> battery</li>
+    <li>The programming cable that plugs into the side of the radio (K-plug)</li>
+    <li>A Windows, Mac or Linux computer with <strong>Chrome</strong> or <strong>Edge</strong> (Firefox and Safari won&rsquo;t work)</li>
+    <li>Baofeng&rsquo;s own firmware file for the DM-32 (a file ending in <code>.bin</code>). The installer pulls the digital voice part out of it, because we&rsquo;re not allowed to include that part ourselves.</li>
+  </ul>
+</section>
+
+<section id="install">
+  <h2>How to install it (the easy way)</h2>
+
+  <div class="hosted">
+    <p>The installer and the backup page are also on this website, so you can open them straight from here instead of downloading them: <a href="dm32uv-homestead-v1.8-installer.html">open the installer</a> &middot; <a href="dm32-backup.html">open the backup page</a>. They are the same files as on the Releases page. Use Chrome or Edge on a computer.</p>
+  </div>
+
+  <ol class="steps">
+    <li>
+      <h3>Step 1: Download two files</h3>
+      <p>From the <a href="https://github.com/zorro1978/DM-32UV-Homestead/releases/latest">Releases page</a>, download <code>dm32uv-homestead-v1.8-installer.html</code> and <code>dm32-backup.html</code>. Save both somewhere easy to find, like your Desktop.</p>
+    </li>
+    <li>
+      <h3>Step 2: Back up your radio (don&rsquo;t skip this)</h3>
+      <ol>
+        <li>Turn the radio on normally and plug in the cable.</li>
+        <li>Double-click <code>dm32-backup.html</code> so it opens in Chrome or Edge.</li>
+        <li>Click the button to connect, pick your cable from the list, and save the backup file it gives you.</li>
+        <li>Keep that file safe. It holds your radio&rsquo;s channels and its factory tuning.</li>
+      </ol>
+    </li>
+    <li>
+      <h3>Step 3: Close other radio programs</h3>
+      <p>If Baofeng CPS or CHIRP is open, close it. Only one program can use the cable at a time.</p>
+    </li>
+    <li>
+      <h3>Step 4: Put the radio in update mode</h3>
+      <ol>
+        <li>Turn the radio <strong>off</strong>. Leave the cable plugged in.</li>
+        <li>Press and hold <strong>PTT</strong> (the big talk button) and the small button right below it (<strong>SK1</strong>).</li>
+        <li>While holding both, turn the radio on.</li>
+        <li>When the <strong>green light</strong> comes on, let go. The screen stays dark, and that&rsquo;s normal.</li>
+      </ol>
+    </li>
+    <li>
+      <h3>Step 5: Install</h3>
+      <ol>
+        <li>Double-click <code>dm32uv-homestead-v1.8-installer.html</code> so it opens in Chrome or Edge.</li>
+        <li>Under <strong>1. Choose what to install</strong>, keep <strong>WaveX 1.8-homestead</strong> picked, then choose your Baofeng <code>.bin</code> file.</li>
+        <li>Tick the box that says you have a backup. Also tick the red box that says you understand this is beta software.</li>
+        <li>Click <strong>Connect and install</strong>, then pick your cable from the list.</li>
+        <li>Wait 1 to 2 minutes. <strong>Don&rsquo;t unplug anything or turn off the radio</strong> until it says it&rsquo;s done.</li>
+      </ol>
+    </li>
+    <li>
+      <h3>Step 6: Restart</h3>
+      <p>Turn the radio off, then back on. That&rsquo;s it. Your channels, contacts and keys are still there.</p>
+    </li>
+  </ol>
+
+  <h3 id="troubleshooting">If something goes wrong</h3>
+  <ul class="trouble">
+    <li><strong>Your cable doesn&rsquo;t show up in the list:</strong> unplug it and plug it back in. On Windows, cheap cables may need the CH340 driver.</li>
+    <li><strong>The install stopped partway:</strong> nothing&rsquo;s lost. Do Step 4 again and run the install again.</li>
+    <li><strong>You want to go back to stock Baofeng:</strong> do Step 4, then in the installer pick <strong>A firmware file</strong> and choose Baofeng&rsquo;s <code>.bin</code> file. Use the version your radio came with. Newer radios came with 01.050.</li>
+  </ul>
+
+  <div class="note" id="fleet-guard">
+    <strong>Optional: Fleet Guard for a family or team.</strong> In each radio&rsquo;s contacts, add every other radio as a <strong>Private Call</strong> contact with its DMR ID. Fleet Guard then trusts only those radios.
+  </div>
+</section>
+
+<section id="faq" class="faq">
+  <h2>FAQ</h2>
+
+  <details open>
+    <summary>Is this an official WaveX release?</summary>
+    <p>No. DM-32UV-Homestead Firmware is an independent fork of WaveX 1.8. It is not an official WaveX release and is not supported by the WaveX project.</p>
+  </details>
+  <details open>
+    <summary>Is it free?</summary>
+    <p>Yes. It is free software under the GNU General Public License v3.0 or later. You may use, modify and redistribute it, including commercially, as long as you pass on the source under GPL-3.0 and keep the notices.</p>
+  </details>
+  <details open>
+    <summary>Will installing it erase my channels, contacts or keys?</summary>
+    <p>No. The Homestead settings live in their own flash sector, so channels, zones, contacts and encryption keys already on the radio are left alone when you install it. Back up your radio first anyway (Step 2).</p>
+  </details>
+  <details open>
+    <summary>Why do I need Baofeng&rsquo;s firmware file?</summary>
+    <p>The installer pulls the digital voice part out of Baofeng&rsquo;s own DM-32 firmware file (a <code>.bin</code> file), because we&rsquo;re not allowed to include that part ourselves. This website does not provide that file.</p>
+  </details>
+  <details open>
+    <summary>Which browser do I need?</summary>
+    <p>Chrome or Edge on a Windows, Mac or Linux computer. Firefox and Safari won&rsquo;t work, and neither will a phone.</p>
+  </details>
+  <details open>
+    <summary>Can I go back to the stock Baofeng firmware?</summary>
+    <p>Yes. Put the radio in update mode (Step 4), then in the installer pick <strong>A firmware file</strong> and choose Baofeng&rsquo;s <code>.bin</code> file. Use the version your radio came with. Newer radios came with 01.050.</p>
+  </details>
+  <details open>
+    <summary>What if the install stops partway?</summary>
+    <p>Nothing&rsquo;s lost. Do Step 4 again and run the install again.</p>
+  </details>
+  <details open>
+    <summary>How do I set up Fleet Guard?</summary>
+    <p>In each radio&rsquo;s contacts, add every other radio as a Private Call contact with its DMR ID. Fleet Guard then trusts only those radios. If no Private Call contacts are saved, the ID check is skipped and only AES-256 authentication is enforced.</p>
+  </details>
+  <details open>
+    <summary>Can I build it from source?</summary>
+    <p>Yes. The build commands are in the <a href="https://github.com/zorro1978/DM-32UV-Homestead#build-from-source">README on GitHub</a>, under &ldquo;Build from source&rdquo;.</p>
+  </details>
+</section>
+
+<section id="credits">
+  <h2>Credits and license</h2>
+  <p><strong>Built on WaveX.</strong> This project is derived from <a href="https://github.com/uv32-wavex/wavex-dm32">uv32-wavex/wavex-dm32</a> version 1.8, by the WaveX authors and contributors. It is licensed under the <strong>GNU GPL-3.0</strong>, the same license as upstream. The upstream README is kept as <a href="https://github.com/zorro1978/DM-32UV-Homestead/blob/main/docs/README-wavex-upstream.md">docs/README-wavex-upstream.md</a>, and the upstream guide is in <a href="https://github.com/zorro1978/DM-32UV-Homestead/blob/main/docs/GUIDE.md">docs/GUIDE.md</a>. Homestead is <strong>not</strong> an official WaveX release and is not supported by the WaveX project.</p>
+  <p>DM-32UV-Homestead Firmware is free software under the <strong>GNU General Public License v3.0 or later</strong>. See <a href="https://github.com/zorro1978/DM-32UV-Homestead/blob/main/LICENSE">LICENSE</a>.</p>
+  <ul>
+    <li>Derived from <strong>WaveX for the Baofeng DM-32</strong>, <a href="https://github.com/uv32-wavex/wavex-dm32">https://github.com/uv32-wavex/wavex-dm32</a> (WaveX 1.8). All upstream copyright notices are kept.</li>
+    <li>Third-party parts keep their own notices, as listed in the upstream README: <a href="https://github.com/zorro1978/DM-32UV-Homestead/blob/main/docs/README-wavex-upstream.md#license">docs/README-wavex-upstream.md#license</a>.</li>
+    <li>Under GPL-3.0 you may use, modify and redistribute this firmware, including commercially, as long as you pass on the source under GPL-3.0 and keep the notices. If you distribute a binary or a pre-flashed radio, you must also provide the corresponding source.</li>
+  </ul>
+
+  <h3>As-is / experimental</h3>
+  <p>This firmware is <strong>experimental and provided as-is, with no warranty</strong>, as stated in GPL-3.0. It is a fork, not a WaveX release. <strong>You assume all responsibility for RF operation and for licensing and regulatory compliance</strong> when you install or transmit with it. Back up your radio before installing.</p>
+</section>
+
+<section id="support">
+  <h2>Support this project</h2>
+  <div class="support">
+    <p>If Homestead is useful to you, you can support its development on Ko-fi.</p>
+    <p><a class="btn btn-kofi" href="https://ko-fi.com/zorro1978">Support on Ko-fi</a></p>
+  </div>
+</section>
+
+</main>
+
+<footer>
+  <div class="footer-inner">
+    <p>DM-32UV-Homestead Firmware &middot; GPL-3.0 or later &middot; <a href="https://github.com/zorro1978/DM-32UV-Homestead">Source on GitHub</a> &middot; <a href="https://ko-fi.com/zorro1978">Ko-fi</a></p>
+    <p>Built on WaveX 1.8 by the WaveX authors and contributors. Not an official WaveX release.</p>
+  </div>
+</footer>
+
+</body>
+</html>

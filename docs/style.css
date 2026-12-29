@@ -1,0 +1,130 @@
+/* DM-32UV-Homestead Firmware site. Plain CSS, mobile first. */
+:root {
+  --bg: #f6f7f5;
+  --card: #ffffff;
+  --ink: #1d2421;
+  --muted: #4d5852;
+  --line: #d9ded9;
+  --green: #1f6b45;
+  --green-dark: #164f33;
+  --amber: #b8650b;
+  --amber-bg: #fff6e8;
+  --hero: #14201a;
+  --radius: 12px;
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; scroll-padding-top: 64px; }
+body {
+  margin: 0;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  font-size: 17px;
+  line-height: 1.6;
+  color: var(--ink);
+  background: var(--bg);
+}
+a { color: var(--green-dark); }
+a:focus-visible, .btn:focus-visible { outline: 3px solid #f0a43a; outline-offset: 2px; }
+code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.92em; background: #eef1ee; padding: 0.1em 0.35em; border-radius: 4px; overflow-wrap: anywhere; }
+img { max-width: 100%; height: auto; display: block; }
+
+/* Top bar */
+.topbar { position: sticky; top: 0; z-index: 10; background: var(--hero); color: #fff; border-bottom: 1px solid #24352c; }
+.topbar-inner { max-width: 1080px; margin: 0 auto; padding: 10px 16px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; }
+.brand { color: #fff; text-decoration: none; font-weight: 700; font-size: 1rem; }
+.topbar nav { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-left: auto; }
+.topbar nav a { color: #d6e3da; text-decoration: none; font-size: 0.95rem; padding: 4px 0; }
+.topbar nav a:hover { color: #fff; text-decoration: underline; }
+
+/* Hero */
+.hero { background: var(--hero); color: #eef3ef; }
+.hero-inner { max-width: 1080px; margin: 0 auto; padding: 36px 16px 40px; }
+.eyebrow { margin: 0 0 8px; color: #9fd3b4; font-weight: 600; letter-spacing: 0.02em; }
+.hero h1 { margin: 0 0 14px; font-size: 2rem; line-height: 1.15; color: #fff; }
+.pitch { margin: 0 0 12px; font-size: 1.15rem; max-width: 46em; }
+.hero .credit { margin: 0 0 22px; color: #c3d1c8; max-width: 46em; }
+.hero .credit a { color: #bfe6cd; }
+.buttons { display: flex; flex-direction: column; gap: 10px; }
+.btn { display: inline-block; text-align: center; padding: 13px 20px; border-radius: 10px; font-weight: 700; text-decoration: none; border: 2px solid transparent; }
+.btn-primary { background: #2f9a62; color: #fff; }
+.btn-primary:hover { background: #37ad6f; }
+.btn-secondary { background: #fff; color: var(--hero); }
+.btn-ghost { background: transparent; color: #fff; border-color: #6f8a7a; }
+.browser-note { margin: 16px 0 0; font-size: 0.95rem; color: #c3d1c8; max-width: 46em; }
+
+/* Sections */
+main { max-width: 1080px; margin: 0 auto; padding: 0 16px; }
+section { padding: 36px 0 8px; }
+h2 { font-size: 1.6rem; line-height: 1.25; margin: 0 0 14px; }
+h3 { font-size: 1.2rem; margin: 26px 0 10px; }
+p, li { max-width: 48em; }
+.lead { font-size: 1.05rem; }
+
+figure { margin: 18px 0; background: #0d0f0e; border-radius: var(--radius); padding: 8px; }
+figure img { border-radius: 6px; }
+figcaption { color: #c9d1cc; font-size: 0.9rem; padding: 8px 4px 2px; }
+.scroll-hint { display: none; }
+
+/* Feature cards */
+.features { list-style: none; padding: 0; margin: 18px 0; display: grid; gap: 12px; }
+.features li { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px; max-width: none; }
+.features h3 { margin: 0 0 6px; font-size: 1.08rem; color: var(--green-dark); }
+.features p { margin: 0; }
+.carried { color: var(--muted); }
+
+/* Needs list */
+.needs { list-style: none; padding: 0; margin: 12px 0; display: grid; gap: 10px; }
+.needs li { background: var(--card); border: 1px solid var(--line); border-left: 5px solid var(--green); border-radius: 8px; padding: 10px 14px; }
+
+/* Steps */
+.steps { list-style: none; counter-reset: step; padding: 0; margin: 16px 0; display: grid; gap: 14px; }
+.steps > li { counter-increment: step; position: relative; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px 14px 60px; max-width: none; }
+.steps > li::before { content: counter(step); position: absolute; left: 14px; top: 14px; width: 34px; height: 34px; border-radius: 50%; background: var(--green); color: #fff; font-weight: 700; display: flex; align-items: center; justify-content: center; }
+.steps h3 { margin: 2px 0 8px; font-size: 1.1rem; }
+.steps p { margin: 0 0 8px; }
+.steps ol { margin: 0; padding-left: 1.3em; }
+.steps ol li { margin: 4px 0; }
+.hosted { background: #eaf4ee; border: 1px solid #bcdcc8; border-radius: var(--radius); padding: 12px 16px; margin: 16px 0; }
+.hosted p { margin: 0; }
+
+/* Notes */
+.note { background: var(--amber-bg); border-left: 5px solid var(--amber); border-radius: 8px; padding: 10px 14px; margin: 14px 0; }
+.trouble { list-style: none; padding: 0; margin: 12px 0; display: grid; gap: 10px; }
+.trouble li { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; }
+
+/* FAQ */
+.faq details { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; margin: 8px 0; }
+.faq summary { font-weight: 700; cursor: pointer; }
+.faq details p { margin: 8px 0 2px; }
+
+/* Support */
+.support { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px; margin-top: 10px; }
+.btn-kofi { background: #d94f4c; color: #fff; }
+
+footer { margin-top: 40px; background: var(--hero); color: #c3d1c8; }
+.footer-inner { max-width: 1080px; margin: 0 auto; padding: 22px 16px; font-size: 0.95rem; }
+footer a { color: #bfe6cd; }
+.footer-inner p { margin: 4px 0; }
+
+@media (min-width: 640px) {
+  .buttons { flex-direction: row; flex-wrap: wrap; }
+  .hero h1 { font-size: 2.8rem; }
+  .features { grid-template-columns: repeat(2, 1fr); }
+  .needs { grid-template-columns: repeat(2, 1fr); }
+}
+@media (min-width: 1000px) {
+  .features { grid-template-columns: repeat(3, 1fr); }
+  .hero-inner { padding: 56px 16px 60px; }
+}
+@media (max-width: 639px) {
+  .scroll-hint { display: block; }
+  figure { overflow-x: auto; }
+  figure img { min-width: 760px; max-width: none; }
+}
+
+/* Feature screens: strip on wide screens, 2-column panels on phones */
+.panels { display: none; }
+@media (max-width: 639px) {
+  figure.strip { display: none; }
+  .panels { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin: 18px 0; background: #0d0f0e; border-radius: var(--radius); padding: 8px; }
+  .panels img { width: 100%; border-radius: 6px; }
+}

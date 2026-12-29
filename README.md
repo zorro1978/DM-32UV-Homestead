@@ -6,6 +6,8 @@
 
 Current version: **`1.8-homestead`** · [![Ko-fi](https://img.shields.io/badge/Ko--fi-Support%20this%20project-FF5E5B?logo=ko-fi&logoColor=white)](https://ko-fi.com/zorro1978)
 
+**Website:** [DM-32UV-Homestead Firmware](https://zorro1978.github.io/DM-32UV-Homestead/)
+
 ![Homestead feature screens](screenshots/field-ui-features.png)
 
 ## What Homestead adds on top of WaveX 1.8
@@ -66,7 +68,7 @@ If Baofeng CPS or CHIRP is open, close it. Only one program can use the cable at
 **Step 5: Install**
 1. Double-click `dm32uv-homestead-v1.8-installer.html` so it opens in Chrome or Edge.
 2. Under **1. Choose what to install**, keep **WaveX 1.8-homestead** picked, then choose your Baofeng `.bin` file.
-3. Tick the box that says you have a backup.
+3. Tick the box that says you have a backup. Also tick the red box that says you understand this is beta software.
 4. Click **Connect and install**, then pick your cable from the list.
 5. Wait 1 to 2 minutes. **Don't unplug anything or turn off the radio** until it says it's done.
 
