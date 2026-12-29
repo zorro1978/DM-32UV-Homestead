@@ -1,12 +1,14 @@
 # DM-32UV Homestead Firmware
 
+[![Website: features and one-click browser installer](https://img.shields.io/badge/WEBSITE-Features%20%2B%20one--click%20browser%20installer-2ea44f?style=for-the-badge)](https://zorro1978.github.io/DM-32UV-Homestead/)
+
+### 👉 [zorro1978.github.io/DM-32UV-Homestead](https://zorro1978.github.io/DM-32UV-Homestead/)
+
 **DM-32UV Homestead Firmware** is an independent fork of **WaveX 1.8** for the Baofeng DM-32UV handheld. It adds a field and farm suite on top of everything WaveX already does: DMR, P25, NXDN, YSF, M17, D-STAR, APRS, GPS and the rest.
 
 > **Built on WaveX.** This project is derived from [uv32-wavex/wavex-dm32](https://github.com/uv32-wavex/wavex-dm32) version 1.8, by the WaveX authors and contributors. It is licensed under the **GNU GPL-3.0**, the same license as upstream. The upstream README is kept as [docs/README-wavex-upstream.md](docs/README-wavex-upstream.md), and the upstream guide is in [docs/GUIDE.md](docs/GUIDE.md). Homestead is **not** an official WaveX release and is not supported by the WaveX project.
 
 Current version: **`1.8-homestead`** · [![Ko-fi](https://img.shields.io/badge/Ko--fi-Support%20this%20project-FF5E5B?logo=ko-fi&logoColor=white)](https://ko-fi.com/zorro1978)
-
-**Website:** [DM-32UV-Homestead Firmware](https://zorro1978.github.io/DM-32UV-Homestead/)
 
 ![Homestead feature screens](screenshots/field-ui-features.png)
 
