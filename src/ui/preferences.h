@@ -11,7 +11,7 @@ enum { SET_MODE, SET_SQ, SET_STEP, SET_BW, SET_OFFS, SET_TONE, SET_DCS, SET_CC, 
 extern uint8_t zone_card, last_talker_on, lowbat_beep_on;	// 1.8 (#212, PR #246): the zone over the channel's name on the home card	// 1.2.1: the two receive rows	// 1.1.3: the four before About (saved at x[225..228])	// 1.3: APRS path and later rows at x[151..]
 
 #define TZ_CUSTOM (NTZ - 1)
-#define ACT_PTTB 18		// (PR #204) SK1 / SK2 hold: PTT B, talk on side B while held
+#define ACT_PTTB 21		// (PR #204) SK1 / SK2 hold: PTT B, talk on side B while held
 #define APRS_CUSTOM 11
 #define OFFS_CUSTOM 13
 #define TG_CUSTOM 12

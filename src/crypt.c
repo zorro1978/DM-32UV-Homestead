@@ -326,7 +326,7 @@ void crypt_tx_late(uint8_t *voice, int sf, int vi)
 	}
 }
 
-// 1.8-homestead: AES-CTR encryption + 16-bit AES-CBC-MAC (or CRC-16 when clear) for Farm UDP 4002 packets
+// 1.8-homestead13: AES-CTR encryption + 16-bit AES-CBC-MAC (or CRC-16 when clear) for Farm UDP 4002 packets
 static uint16_t farm_crc16(uint32_t src, uint32_t nonce, uint8_t flags, const uint8_t *p, int len)
 {
 	uint8_t hdr[8] = {
@@ -405,4 +405,24 @@ int crypt_farm_open(uint32_t src, uint32_t nonce, uint8_t flags, uint8_t *payloa
 	}
 	uint16_t c = farm_crc16(src, nonce, flags, payload, len);
 	return mac2[0] == (uint8_t)(c >> 8) && mac2[1] == (uint8_t)c;
+}
+
+// 1.8-homestead17: GPS-time synced channel rotation: AES(farm_key, "WXROT\0\0\0" || be64(slot)) mod 4
+uint8_t crypt_farm_rot_slot(uint64_t slot_num)
+{
+	uint8_t blk[16], out[16];
+	memset(blk, 0, sizeof blk);
+	blk[0] = 'W'; blk[1] = 'X'; blk[2] = 'R'; blk[3] = 'O'; blk[4] = 'T';
+	blk[8]  = (uint8_t)(slot_num >> 56); blk[9]  = (uint8_t)(slot_num >> 48);
+	blk[10] = (uint8_t)(slot_num >> 40); blk[11] = (uint8_t)(slot_num >> 32);
+	blk[12] = (uint8_t)(slot_num >> 24); blk[13] = (uint8_t)(slot_num >> 16);
+	blk[14] = (uint8_t)(slot_num >> 8);  blk[15] = (uint8_t)slot_num;
+	if (type == PRIV_AES256 || type == PRIV_AES128) {
+		aes_block(blk, out);
+		return (uint8_t)(out[0] & 3u);
+	}
+	// Fallback deterministic mix when no AES key is loaded
+	uint64_t x = slot_num * 0x9E3779B97F4A7C15ULL;
+	x ^= x >> 33;
+	return (uint8_t)(x & 3u);
 }

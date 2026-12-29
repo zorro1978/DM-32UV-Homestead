@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// WaveX DM-32 (1.8-homestead): Farm Suite core state & logic
-// field: 16. Last-Call DMR Voice Replay, 17. Battery Cold-Sag Auto-Stepdown,
+// WaveX DM-32 (1.8-homestead14): Farm Suite core state & logic
+// homestead14: 16. Last-Call DMR Voice Replay, 17. Battery Cold-Sag Auto-Stepdown,
 //          18. Strict Fleet Allowlist + IV Replay Guard, 19. Silent RFI Watch + Cross-Band Hop,
 //          20. One-Tap Live Homing Screen
-// field: 1. Auto-Power, 2. Check-In Watch, 3. Coverage Map, 4. Find-Radio Beacon, 5. Status Pings
-// field: 6. Silent Link Check, 7. GPS Geofence, 8. Breadcrumbs (4x5), 9. Encrypted Distress,
+// homestead12: 1. Auto-Power, 2. Check-In Watch, 3. Coverage Map, 4. Find-Radio Beacon, 5. Status Pings
+// homestead13: 6. Silent Link Check, 7. GPS Geofence, 8. Breadcrumbs (4x5), 9. Encrypted Distress,
 //          10. Saved Waypoints (6 slots + OTA share), 11. Daylight (Sunrise/Sunset/Last Light),
 //          12. Speed & Heading telemetry, 13. Solo Auto-Echo, 14. Auto-Sunset Night Mode, 15. Activity Log
 #pragma once
@@ -44,7 +44,7 @@ typedef struct {
 	uint16_t max_mi10;		// max distance in tenths of a mile
 } farm_cov_bucket_t;
 
-// field v1 flash struct (kept for backward-compatible migration on boot)
+// homestead12 v1 flash struct (kept for backward-compatible migration on boot)
 typedef struct {
 	uint32_t magic;
 	uint32_t seq;
@@ -75,7 +75,7 @@ typedef struct {
 	uint8_t pad[3];
 } farm_wp_t;
 
-// field v2 flash store in FLASH_FARM_COV (0x748000) — zero bytes touched in saved_t!
+// homestead13 v2 flash store in FLASH_FARM_COV (0x748000) — zero bytes touched in saved_t!
 typedef struct {
 	uint32_t magic;			// "FCV2" = 0x46435632u
 	uint32_t seq;
@@ -88,7 +88,7 @@ typedef struct {
 	uint32_t crc;
 } farm_store_v2_t;
 
-// field v3 flash store in FLASH_FARM_COV (0x748000) — zero bytes touched in saved_t!
+// homestead14 v3 flash store in FLASH_FARM_COV (0x748000) — zero bytes touched in saved_t!
 typedef struct {
 	uint32_t magic;			// "FCV3" = 0x46435633u
 	uint32_t seq;
@@ -104,6 +104,29 @@ typedef struct {
 	uint8_t pad[3];
 	uint32_t crc;
 } farm_store_v3_t;
+
+// homestead17 v4 flash store in FLASH_FARM_COV (0x748000) — zero bytes touched in saved_t!
+typedef struct {
+	uint32_t magic;			// "FCV4" = 0x46435634u
+	uint32_t seq;
+	farm_cov_bucket_t b[8][2];
+	farm_gf_cfg_t gf;
+	farm_wp_t wp[FARM_WP_N];
+	uint32_t link_anchor_id;
+	uint8_t night_mode;		// 0=Off, 1=On, 2=Auto (Sunset)
+	uint8_t batt_stepdown_on;	// 1=On (default), 0=Off
+	uint8_t fleet_guard_on;		// 1=On (default), 0=Off
+	uint8_t rfi_watch_on;		// 1=On (default), 0=Off
+	uint8_t homing_iv_sec;		// 30 (default) or 60
+	int8_t  rfi_thresh_dbm;		// default -100 dBm
+	uint8_t speed_limit_mph;	// 0=Off, 10, 15, 20, 25, 35, 45
+	uint8_t rot_period_min;		// 0=Off, 5, 10, 15, 30
+	uint32_t speed_parent_id;	// default 0 (first Private Call contact)
+	uint8_t duress_pin_set;		// 0=Off, 1=configured
+	char    duress_pin[4];		// 4 ASCII digits
+	uint8_t pad4[3];
+	uint32_t crc;
+} farm_store_v4_t;
 
 extern const char *const farm_dir8[8];
 extern const char *const farm_dir16[16];
@@ -161,8 +184,9 @@ typedef struct {
 	uint8_t hdg16;
 	int8_t local_rssi;
 	int8_t remote_rssi;
-	uint8_t batt_pct;		// 0..100, 0xFF = unknown (field)
-	uint8_t batt_weak;		// 1 = remote pack weak/sagging (field)
+	uint8_t batt_pct;		// 0..100, 0xFF = unknown (homestead14)
+	uint8_t batt_weak;		// 1 = remote pack weak/sagging (homestead14)
+	uint8_t max_spd_mph;		// remote session max speed mph (0xFF = unknown, homestead17)
 	uint32_t target_id;
 	uint32_t elapsed_ms;
 } farm_link_t;
@@ -171,6 +195,7 @@ uint32_t farm_link_anchor_get(void);
 void farm_link_start(uint32_t target_id, uint8_t seq);
 int farm_link_on_ack(uint32_t src_id, uint8_t seq, int local_rssi, int remote_rssi, int has_gps, uint8_t spd_mph, uint8_t hdg16);
 void farm_link_note_batt(uint8_t batt_pct, uint8_t batt_weak);
+void farm_link_note_max_spd(uint8_t max_spd_mph);
 int farm_link_tick(uint32_t dt_ms);	// returns 1 when state transitions to FARM_LINK_NONE
 const farm_link_t *farm_link_state(void);
 
@@ -221,6 +246,17 @@ void farm_distress_tx_state(int *active, uint32_t *rem_ms, uint32_t *tx_count, u
 void farm_distress_rx_trigger(uint32_t from_id, int has_gps, int encrypted, uint32_t now_ms);
 int farm_distress_rx_active(uint32_t *from_id, int *has_gps, int *encrypted);
 void farm_distress_rx_dismiss(void);
+// homestead17 G: Covert Duress (shares WXD with flags|=4; zero sender UI/alarm; no receiver ACK)
+void farm_duress_tx_start(uint32_t now_ms);
+void farm_duress_tx_stop(void);
+int farm_duress_tx_active(void);
+int farm_duress_tx_tick(uint32_t dt_ms);
+void farm_distress_rx_trigger_ex(uint32_t from_id, int has_gps, int encrypted, int is_duress, uint32_t now_ms);
+int farm_distress_rx_is_duress(void);
+int farm_duress_pin_is_set(void);
+int farm_duress_pin_check(const char attempt[4]);
+void farm_duress_pin_set(const char pin4[4]);
+void farm_duress_pin_clear(void);
 
 // ---- 10. Saved Farm Waypoints ("Guide Me Back" + OTA Share WXP) ----
 extern const char *const farm_wp_names[FARM_WP_N];
@@ -285,6 +321,10 @@ enum {
 	FARM_ACT_UNAUTH   = 9,
 	FARM_ACT_REPLAY   = 10,
 	FARM_ACT_RFI      = 11,
+	FARM_ACT_MOVE     = 12,
+	FARM_ACT_SPEED    = 13,
+	FARM_ACT_RANGE    = 14,
+	FARM_ACT_DURESS   = 15,
 };
 typedef struct {
 	uint32_t id;
@@ -347,8 +387,10 @@ uint8_t farm_batt_pack_byte(uint8_t pct, int weak);
 void farm_batt_unpack_byte(uint8_t b, uint8_t *pct_out, uint8_t *weak_out);
 
 // ---- 18. Strict Fleet Allowlist for LRRP/Data + Spoof/Replay Alert ----
-#define FARM_FLEET_N 16		// IV history slots (the allowlist itself is the Private Call contacts)
+#define FARM_FLEET_N 5
 #define FARM_IV_HIST_N 8
+int farm_fleet_private_count(void);
+uint32_t farm_fleet_slot_id(int slot);
 typedef struct {
 	uint8_t enabled;
 	uint16_t unauth_cnt;
@@ -357,8 +399,7 @@ typedef struct {
 	uint8_t last_kind;		// 0=none, 1=UNAUTH, 2=REPLAY
 	uint8_t alert_new;
 } farm_guard_t;
-int farm_fleet_is_member(uint32_t id);	// 1 allowed (Private Call contact, or no private contacts saved), -1 not
-int farm_fleet_private_count(void);	// Private Call contacts saved (0 = fallback: AES-256 authentication only)
+int farm_fleet_is_member(uint32_t id);	// returns 0..4 or -1
 void farm_guard_set_on(int on);
 int farm_guard_is_on(void);
 void farm_guard_reset_state(void);
@@ -369,8 +410,8 @@ const farm_guard_t *farm_guard_state(void);
 int farm_guard_take_alert(uint32_t *src_out, uint8_t *kind_out);
 
 // ---- 19. Silent RF Jamming / RFI Watch + 1-Tap Cross-Band Hop ----
-#define FARM_RFI_THRESH_DBM (-95)
-#define FARM_RFI_CLEAR_DBM  (-98)
+#define FARM_RFI_THRESH_DEFAULT_DBM (-100)
+#define FARM_RFI_REARM_CLEAR_MS     30000u
 #define FARM_RFI_HOLD_MS    8000u
 typedef struct {
 	uint8_t enabled;
@@ -379,6 +420,9 @@ typedef struct {
 	int16_t cur_dbm;
 	int16_t peak_dbm;
 	uint32_t high_ms;
+	uint32_t clear_ms;		// 30 s clear timer after Back dismiss
+	uint8_t dismissed;		// 1 while waiting for 30 s clear to re-arm
+	int8_t thresh_dbm;		// configurable threshold (default -100 dBm)
 } farm_rfi_t;
 void farm_rfi_set_on(int on);
 int farm_rfi_is_on(void);
@@ -387,6 +431,8 @@ void farm_rfi_tick(int rssi_dbm, int valid_sync, int on_enc_farm_ch, uint32_t dt
 const farm_rfi_t *farm_rfi_state(void);
 int farm_rfi_take_alert(int16_t *dbm_out);
 void farm_rfi_dismiss(void);
+void farm_rfi_set_thresh(int8_t dbm);
+int8_t farm_rfi_get_thresh(void);
 int farm_rfi_next_hop_idx(const uint32_t *ch_rx_hz, int n, int cur_idx);	// VHF1->UHF1->VHF2->UHF2
 
 // ---- 20. One-Tap "Come-To-Me" Live Homing Screen ----
@@ -424,3 +470,168 @@ int farm_homing_update_pos(uint32_t src_id, int32_t my_lat_e5, int32_t my_lon_e5
                            int32_t tgt_lat_e5, int32_t tgt_lon_e5, uint8_t spd, uint8_t hdg16, uint32_t now_ms);
 int farm_homing_take_arrival_chime(void);
 const farm_homing_t *farm_homing_state(void);
+
+// ---- 21. Farm Channel Table & Fleet Channel Move (WXQ) ----
+#define FARM_CH_N 4
+extern const uint32_t farm_ch_hz[FARM_CH_N];		// VHF1, VHF2, UHF1, UHF2
+extern const char *const farm_ch_name[FARM_CH_N];
+int farm_freq_to_idx(uint32_t rx_hz);			// 0..3 or -1 (matches within +-1 kHz)
+int farm_next_hop_ch_idx(int cur_ch_idx);		// VH1(0)->UH1(2)->VH2(1)->UH2(3)->VH1(0)
+
+#define FARM_MOVE_REPEATS     3u
+#define FARM_MOVE_REP_MS      1200u			// 3 sends over ~2.4..3 s
+#define FARM_MOVE_SWITCH_MS   5000u			// sender waits 5 s then switches itself
+#define FARM_MOVE_RX_DELAY_MS 1200u			// receiver waits 1.2 s so silent ACK goes out first
+typedef struct {
+	uint8_t active;			// 1 while sender is running a Fleet Move
+	uint8_t done;			// 1 after sender switched (keeps ACK list visible)
+	uint8_t target_idx;		// 0..3
+	uint8_t seq;
+	uint8_t tx_sent;		// 0..3
+	uint8_t ack_mask;		// bit 0..4 = Radio 1..5 ACKed
+	uint32_t elapsed_ms;
+	uint32_t next_tx_ms;
+	uint8_t rx_pending;		// 1 when receiver is about to switch
+	uint8_t rx_target_idx;
+	uint32_t rx_from_id;
+	uint32_t rx_delay_ms;
+} farm_move_t;
+void farm_move_start(uint8_t target_idx, uint8_t seq);
+void farm_move_cancel(void);
+void farm_move_on_ack(uint32_t src_id, uint8_t seq, uint8_t target_idx);
+int farm_move_on_cmd(uint32_t src_id, uint8_t seq, uint8_t target_idx, int emcon);	// 1 if fresh cmd accepted
+void farm_move_tick(uint32_t dt_ms, int *tx_due, uint8_t *tx_target, uint8_t *tx_seq, int *switch_due, uint8_t *sw_target);
+const farm_move_t *farm_move_state(void);
+
+// ---- 22. Speed Watch and Log ----
+#define FARM_SPEED_HOLD_MS   10000u			// >= 10 s over limit triggers alert
+#define FARM_SPEED_REARM_MS  30000u			// >= 30 s below (limit - 3) re-arms
+#define FARM_SPEED_HYST_MPH  3u
+typedef struct {
+	uint8_t limit_mph;		// 0=Off, 10, 15, 20, 25, 35, 45
+	uint32_t parent_id;		// default 0 (first Private Call contact)
+	uint8_t armed;			// 1 = ready to alert
+	uint8_t cur_mph;
+	uint32_t over_ms;
+	uint32_t below_ms;
+	uint8_t max_mph;		// session max speed
+	uint8_t max_valid;
+	uint8_t max_h, max_m;		// UTC HH:MM of session max
+	int32_t max_lat_e5, max_lon_e5;
+	uint8_t beep_due;
+	uint8_t alert_due;
+	uint8_t alert_mph;
+} farm_speed_t;
+void farm_speed_set_limit(uint8_t mph);
+uint8_t farm_speed_get_limit(void);
+void farm_speed_set_parent(uint32_t id);
+uint32_t farm_speed_get_parent(void);
+void farm_speed_reset_session(void);
+void farm_speed_tick(int has_gps, uint8_t spd_mph, int32_t lat_e5, int32_t lon_e5, uint8_t utc_h, uint8_t utc_m, uint32_t dt_ms);
+int farm_speed_take_beep(void);
+int farm_speed_take_alert(uint32_t *parent_out, uint8_t *mph_out);
+const farm_speed_t *farm_speed_state(void);
+
+// ---- 23. Range HOT / COLD + Firing Fan (WXR) ----
+#define FARM_RANGE_RECAST_MS  60000u			// rebroadcast HOT every 60 s
+#define FARM_RANGE_TIMEOUT_MS (4u * 3600000u)		// 4 h auto-clear without rebroadcast
+#define FARM_RANGE_FAN_CHK_MS 5000u			// check firing fan every 5 s
+#define FARM_RANGE_FAN_ALERT_COOL_MS 15000u		// rate-limit in-fan TX alert to shooter
+extern const uint16_t farm_range_dist_m[4];		// 0.25, 0.5, 1.0, 2.0 mi in metres
+extern const char *const farm_range_dist_lbl[4];
+extern const uint8_t farm_range_half_deg[3];		// 15, 30, 45
+typedef struct {
+	uint8_t hot;			// 1 = RANGE HOT active
+	uint8_t is_shooter;		// 1 = this radio initiated HOT
+	uint8_t acked_local;		// receiver pressed OK to ACK
+	uint8_t seq;
+	uint8_t ack_mask;		// shooter: bit 0..4 = Radio 1..5 ACKed
+	uint32_t shooter_id;
+	uint16_t fan_bearing;		// 0..359 deg
+	uint8_t fan_dist_idx;		// 0..3
+	uint8_t fan_half_deg;		// 15, 30, 45
+	uint8_t has_gps;
+	int32_t shooter_lat_e5;
+	int32_t shooter_lon_e5;
+	uint32_t since_rx_ms;		// time since last HOT / rebroadcast (auto-clear at 4 h)
+	uint32_t recast_ms;		// shooter rebroadcast timer (60 s)
+	uint8_t cold_rep_left;		// extra COLD repeat
+	uint32_t cold_rep_ms;
+	// Receiver firing-fan check
+	uint32_t fan_chk_ms;
+	uint32_t fan_tx_cool_ms;
+	uint8_t in_fan;			// 1 = receiver is inside firing fan
+	uint16_t in_fan_dist_m;
+	uint8_t in_fan_tx_due;
+	uint8_t new_hot_beep;
+	// Shooter received in-fan alarm from another radio
+	uint8_t intruder_active;
+	uint32_t intruder_id;
+	uint16_t intruder_dist_m;
+} farm_range_t;
+int farm_range_in_fan(int32_t shooter_lat, int32_t shooter_lon, uint16_t bearing_deg, uint16_t max_dist_m,
+                      uint8_t half_deg, int32_t tgt_lat, int32_t tgt_lon, uint16_t *dist_m_out);
+void farm_range_set_fan(uint16_t bearing_deg, uint8_t dist_idx, uint8_t half_deg);
+void farm_range_go_hot(uint32_t my_id, uint8_t seq, int has_gps, int32_t lat_e5, int32_t lon_e5);
+void farm_range_go_cold(uint8_t seq);
+void farm_range_on_rx(uint32_t src_id, uint8_t seq, int is_hot, int has_gps, int32_t lat_e5, int32_t lon_e5,
+                      uint16_t bearing_deg, uint8_t dist_idx, uint8_t half_deg);
+void farm_range_on_ack(uint32_t src_id);
+void farm_range_on_intruder(uint32_t src_id, uint16_t dist_m);
+void farm_range_local_ack(void);
+void farm_range_dismiss_intruder(void);
+void farm_range_tick(uint32_t dt_ms, int has_gps, int32_t my_lat_e5, int32_t my_lon_e5,
+                     int *recast_hot_due, int *recast_cold_due, int *in_fan_tx_due);
+int farm_range_take_hot_beep(void);
+const farm_range_t *farm_range_state(void);
+
+// ---- 24. EMCON (Go Dark, session-only) ----
+void farm_emcon_set(int on);
+int farm_emcon_is_on(void);
+
+// ---- 25. GPS-Time Synced Channel Rotation ----
+typedef struct {
+	uint8_t period_min;		// 0=Off, 5, 10, 15, 30
+	uint8_t have_time;		// 1 = valid GPS UTC time
+	uint8_t on_farm_ch;		// 1 = currently on one of the 4 farm channels
+	uint8_t target_idx;		// 0..3
+	uint8_t deferred;		// 1 = hop waiting for call/TX to end
+	uint16_t rem_s;			// seconds remaining until next hop
+	uint64_t last_slot;
+	uint8_t slot_init;
+} farm_rot_t;
+uint64_t farm_utc_epoch_s(int year_full, int month, int day, int hour, int minute, int second);
+void farm_rot_set_period(uint8_t period_min);
+uint8_t farm_rot_get_period(void);
+void farm_rot_disable_external(void);	// called on Fleet Move RX / Jam hop
+int farm_rot_tick(int on_farm_ch, int cur_ch_idx, int busy, int has_utc, uint64_t utc_s, uint8_t *hop_idx_out);
+const farm_rot_t *farm_rot_state(void);
+
+// ---- 26. 3-Bearing Direction Finding (DF) Fix ----
+#define FARM_DF_MAX 3
+typedef struct {
+	int32_t lat_e5;
+	int32_t lon_e5;
+	uint16_t bearing_deg;		// true signal bearing 0..359 (after +180 if null mode)
+	uint8_t valid;
+} farm_df_obs_t;
+typedef struct {
+	uint8_t valid;
+	uint8_t shallow_warn;		// 1 if min pairwise angle < 20 deg
+	uint8_t behind_warn;		// 1 if intersection is behind any observer ray
+	int32_t lat_e5;
+	int32_t lon_e5;
+	uint32_t rms_m;			// RMS perpendicular residual in metres
+	uint16_t min_angle_deg;		// smallest acute angle between any pair of rays
+} farm_df_res_t;
+void farm_df_clear(void);
+void farm_df_set_null_mode(int on);
+int farm_df_null_mode(void);
+void farm_df_note_rssi(int rssi_dbm);
+void farm_df_reset_peak(void);
+int farm_df_cur_rssi(void);
+int farm_df_peak_rssi(void);
+int farm_df_add(int32_t lat_e5, int32_t lon_e5, uint16_t raw_bearing_deg);	// applies +180 if null_mode
+int farm_df_count(void);
+const farm_df_obs_t *farm_df_obs(int idx);
+int farm_df_solve(const farm_df_obs_t *obs, int n, farm_df_res_t *out);

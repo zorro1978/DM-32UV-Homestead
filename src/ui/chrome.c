@@ -7,6 +7,8 @@
 #include "gps.h"
 #include "icons.h"
 #include "radio.h"
+#include "farm.h"
+#include <string.h>
 
 void chrome_status_draw(const ui_status_bar_t *bar)
 {
@@ -14,7 +16,7 @@ void chrome_status_draw(const ui_status_bar_t *bar)
 	time_text(t);
 	// issue #74: the clock (and LOCKED) in one go, not cleared first: it changes every minute. 1.5: VOX when it listens
 	// (green; red while it transmits), as the UV-32's top bar has it
-	gfx_item_t it[3] = { { &f_med, 10, 0, C_TEXT, t } };
+	gfx_item_t it[4] = { { &f_med, 10, 0, C_TEXT, t } };
 	int n = 1, x = 74;
 #ifdef WAVEX_VOX
 	if (radio_vox_on()) { it[n++] = (gfx_item_t){ &f_tiny, x, 4, bar->radio->vox ? C_RED : C_GREEN, "VOX" }; x += gfx_text_w(&f_tiny, "VOX") + 5; }
@@ -22,6 +24,27 @@ void chrome_status_draw(const ui_status_bar_t *bar)
 	// 1.6: with a missed call or text to show (below), they start right after the clock (not at 74, the widest clock's room)
 	if ((bar->unread_texts || bar->missed_calls) && x == 74) { int cx = 10 + gfx_text_w(&f_med, t) + 6; if (cx < x) x = cx; }
 	if (bar->locked) { const char *l = x > 74 || bar->unread_texts || bar->missed_calls ? "LOCK" : "LOCKED"; it[n++] = (gfx_item_t){ &f_tiny, x, 4, C_ORANGE, l }; x += gfx_text_w(&f_tiny, l) + 4; }
+	if (farm_emcon_is_on() && n < 4) {
+		int cx = 10 + gfx_text_w(&f_med, t) + 5; if (cx < x) x = cx;
+		it[n++] = (gfx_item_t){ &f_tiny, x, 4, C_RED, "EMCON" };
+		x += gfx_text_w(&f_tiny, "EMCON") + 4;
+	} else if (n == 1 && !bar->unread_texts && !bar->missed_calls) {
+		const farm_rot_t *rt = farm_rot_state();
+		if (rt->period_min && rt->on_farm_ch) {
+			static char rb[16];
+			if (!rt->have_time) strcpy(rb, "ROT:noT");
+			else {
+				char *p = put_s(rb, "ROT ");
+				p = put_u(p, (uint32_t)(rt->rem_s / 60u), 1, '0');
+				*p++ = ':';
+				p = put_u(p, (uint32_t)(rt->rem_s % 60u), 2, '0');
+				*p = 0;
+			}
+			int cx = 10 + gfx_text_w(&f_med, t) + 6; if (cx < x) x = cx;
+			it[n++] = (gfx_item_t){ &f_tiny, x, 4, rt->have_time ? C_YELLOW : C_ORANGE, rb };
+			x += gfx_text_w(&f_tiny, rb) + 4;
+		}
+	}
 	// 1.8 (#212): on the home screen, on a channel, the zone it is in, after the clock (when nothing else is there)
 	static char zn[24];
 	if (n == 1 && bar->zone && bar->zone[0] && !bar->unread_texts && !bar->missed_calls) {

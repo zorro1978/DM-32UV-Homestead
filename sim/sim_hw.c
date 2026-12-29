@@ -360,6 +360,11 @@ int dmr_send_link_check(uint32_t tx_hz, int power, uint32_t dst, uint32_t src) {
 int dmr_send_echo_reply(uint32_t tx_hz, int power, uint32_t dst, uint32_t src, int8_t rx_rssi) { (void)tx_hz; (void)power; (void)dst; (void)src; (void)rx_rssi; sim_farm_seq++; return 1; }
 int dmr_send_distress(uint32_t tx_hz, int power, uint32_t src, int is_ack, int has_gps, int32_t lat_e5, int32_t lon_e5) { (void)tx_hz; (void)power; (void)src; (void)is_ack; (void)has_gps; (void)lat_e5; (void)lon_e5; sim_farm_seq++; return 1; }
 int dmr_send_waypoint(uint32_t tx_hz, int power, uint32_t dst, uint32_t src, uint8_t slot, int32_t lat_e5, int32_t lon_e5) { (void)tx_hz; (void)power; (void)dst; (void)src; (void)slot; (void)lat_e5; (void)lon_e5; sim_farm_seq++; return 1; }
+int dmr_channel_cc(void) { return 1; }
+int dmr_send_distress_ex(uint32_t tx_hz, int power, uint32_t src, int is_ack, int is_duress, int has_gps, int32_t lat_e5, int32_t lon_e5) { (void)tx_hz; (void)power; (void)src; (void)is_ack; (void)is_duress; (void)has_gps; (void)lat_e5; (void)lon_e5; sim_farm_seq++; return 1; }
+int dmr_send_fleet_move(uint32_t tx_hz, int power, uint32_t src, uint8_t seq, uint8_t target_idx, int is_ack, uint32_t dst) { (void)tx_hz; (void)power; (void)src; (void)seq; (void)target_idx; (void)is_ack; (void)dst; sim_farm_seq++; return 1; }
+int dmr_send_speed_alert(uint32_t tx_hz, int power, uint32_t dst, uint32_t src, uint8_t spd_mph, int has_gps, int32_t lat_e5, int32_t lon_e5) { (void)tx_hz; (void)power; (void)dst; (void)src; (void)spd_mph; (void)has_gps; (void)lat_e5; (void)lon_e5; sim_farm_seq++; return 1; }
+int dmr_send_range(uint32_t tx_hz, int power, uint32_t src, uint32_t dst, int is_group, uint8_t flags, uint8_t seq, uint8_t dist_idx, uint8_t half_deg, uint16_t bearing_deg, int has_gps, int32_t lat_e5, int32_t lon_e5, uint16_t dist_m) { (void)tx_hz; (void)power; (void)src; (void)dst; (void)is_group; (void)flags; (void)seq; (void)dist_idx; (void)half_deg; (void)bearing_deg; (void)has_gps; (void)lat_e5; (void)lon_e5; (void)dist_m; sim_farm_seq++; return 1; }
 const char *const port_names[6] = { "PC link", "Hotspot", "KISS TNC", "CAT", "NMEA out", "Network" };	// (as src/port.c: PORT_N of them)
 void port_set_mode(int m) { (void)m; }
 int port_mode(void) { return 0; }

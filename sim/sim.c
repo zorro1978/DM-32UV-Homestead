@@ -31,7 +31,7 @@ static int wx, wy, ww, wh, cx, cy;
 
 void disp_init(void) { memset(fb, 0, sizeof fb); }
 void disp_wake(void) {}
-void disp_window(int x, int y, int w, int h) { wx = x; wy = y; ww = w; wh = h; cx = x; cy = y; }
+void disp_window(int x, int y, int w, int h) { if (gfx_dry) { gfx_sig_mix((uint32_t)x | (uint32_t)y << 16); gfx_sig_mix((uint32_t)w | (uint32_t)h << 16); return; } wx = x; wy = y; ww = w; wh = h; cx = x; cy = y; }
 // Tests (SIM_FLICKER, issue #74): a pixel that a redraw sets to a colour it had neither before nor after (a clear
 // before the text) is one the real panel shows blinking
 static color_t fl_before[LCD_H][LCD_W], fl_first[LCD_H][LCD_W];
@@ -56,8 +56,8 @@ static void put(color_t c)
 	}
 	if (++cx >= wx + ww) { cx = wx; cy++; }
 }
-void disp_color(color_t c, uint32_t n) { c = gfx_out(c); while (n--) put(c); }
-void disp_push(const color_t *px, uint32_t n) { while (n--) put(gfx_out(*px++)); }
+void disp_color(color_t c, uint32_t n) { if (gfx_dry) { gfx_sig_mix(c); gfx_sig_mix(n); return; } c = gfx_out(c); while (n--) put(c); }
+void disp_push(const color_t *px, uint32_t n) { if (gfx_dry) { while (n--) gfx_sig_mix(*px++); return; } while (n--) put(gfx_out(*px++)); }
 
 static int key_of(const char *s)
 {

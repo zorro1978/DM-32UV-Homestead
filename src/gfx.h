@@ -51,6 +51,9 @@ typedef struct { uint8_t h, asc; uint16_t n; const glyph_t *g; const uint8_t *bi
 // The display below this layer: a window, then that many pixels in order
 void disp_init(void);
 void disp_wake(void);		// 1.8 (#215): the panel awake and on again (before a full redraw)
+extern uint8_t gfx_dry;		// 1.8-homestead17b: draw without touching the screen, only fingerprint what would be drawn
+extern uint32_t gfx_sig;
+static inline void gfx_sig_mix(uint32_t v) { gfx_sig = (gfx_sig ^ v) * 16777619u; }
 void disp_window(int x, int y, int w, int h);
 extern uint8_t gfx_out_mode;			// 0 as drawn; 1, 2 the APRS+ dark and light accents; 3 night red
 color_t gfx_out_px(color_t c);

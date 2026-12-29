@@ -137,7 +137,7 @@ int ui_key_locked(void) { return key_lock; }	// (tests)	// hold Back on the home
 static uint8_t unread_txt, missed_calls;	// 1.6: DMR texts not read, private calls not answered (bugs 41, 42)
 void status_bar(void)
 {
-	if (screen == S_HOME) { home_status(); return; }	// field build 4: the stock status bar on home
+	if (screen == S_HOME) { home_status(); return; }	// Homestead build 4: the stock status bar on home
 	const ui_status_bar_t bar = { &rv, key_lock, unread_txt, missed_calls, 0 };	// (1.8 test6: the zone is on the home card, PR #246)
 	chrome_status_draw(&bar);
 }
@@ -178,7 +178,7 @@ static uint8_t redraw_soft;		// an app drawn again over itself (its parts paint 
 void app_title(const char *t)
 {
 	if (!redraw_soft) { gfx_fill(0, 0, SAFE_W, SAFE_H, C_BG); active_list.hint_y = -1; }
-	status_bar();
+	if (!gfx_dry) status_bar();	// 1.8-homestead17b: the status bar keeps its own time, not part of a live screen's fingerprint
 	if (gfx_text_w(&f_big, t) <= SAFE_W - 8) gfx_text_c(&f_big, SAFE_W / 2, 19, t, C_TEXT, C_BG);
 	else if (gfx_text_w(&f_med, t) <= SAFE_W - 8) gfx_text_c(&f_med, SAFE_W / 2, 22, t, C_TEXT, C_BG);	// 1.6: a title too wide for the big size (it was cut at both edges)
 	else { char c[64]; strncpy(c, t, 60); c[60] = 0; fit_dots(&f_med, c, SAFE_W - 8); gfx_text_c(&f_med, SAFE_W / 2, 22, c, C_TEXT, C_BG); }	// 1.7: and too wide for that (a zone's 16 letters): cut with ".."
@@ -276,7 +276,7 @@ static void key_action(int a)
 		radio_select(z, radio_zone_last(z)); { char t[80], *p = put_s(t, "Zone "); strncpy(p, zone_name(z), 16); p[16] = 0; toast(t); }	// 1.8-homestead9: that zone's last channel
 		if (screen == S_HOME) home_draw();
 		return; }
-	case 9: {	// 1.8-homestead (issue #260): TX power of the side in use. A memory channel with its own Power gets a
+	case 9: {	// 1.8-homestead10 (issue #260): TX power of the side in use. A memory channel with its own Power gets a
 			// temporary override (until power-off, nothing saved); the VFO and channels on the radio's setting step
 			// Settings > TX power as before. The toast shows the power that side will really transmit on.
 		int g, n = radio_power_step(&g);
@@ -300,6 +300,39 @@ static void key_action(int a)
 		if (screen == S_HOME) home_draw();
 		return;
 	}
+	case 18: {		// 1.8-homestead17: Fleet move: next (VH1->UH1->VH2->UH2->VH1)
+		if (radio_farm_move_next()) {
+			const farm_move_t *mv = farm_move_state();
+			char t[48], *p = put_s(t, "Fleet move -> "); put_s(p, farm_ch_name[mv->target_idx & 3u]);
+			toast(t);
+		} else {
+			toast(radio_tx_why());
+		}
+		return;
+	}
+	case 19: {		// 1.8-homestead17: Range HOT / COLD toggle
+		if (farm_range_state()->hot && farm_range_state()->is_shooter) {
+			if (radio_send_range_cold()) toast("RANGE COLD sent");
+			else toast(radio_tx_why());
+		} else {
+			if (gps.have_course) {
+				const farm_range_t *rg = farm_range_state();
+				farm_range_set_fan((uint16_t)(gps.hdg10 / 10u), rg->fan_dist_idx, rg->fan_half_deg);
+			}
+			if (radio_send_range_hot()) toast("RANGE HOT sent!");
+			else toast(radio_tx_why());
+		}
+		if (screen == S_HOME) home_draw();
+		return;
+	}
+	case 20: {		// 1.8-homestead17: EMCON (go dark) toggle
+		int nxt = !farm_emcon_is_on();
+		farm_emcon_set(nxt);
+		if (nxt) { status_bar(); backlight(0); }
+		else { backlight(1); status_bar(); toast("EMCON off"); }
+		if (screen == S_HOME) home_draw();
+		return;
+	}
 	}
 }
 static int pend_key, pend_fired, k11_bypass;
@@ -318,9 +351,9 @@ static int keys11_key(int k)		// 1: this key is handled (or waits to see whether
 	if (pend_key) return k == pend_key;	// its auto-repeat while held
 	int ls = long_setting(k);
 	if (ls >= 0 && ui_setting(ls)->v) { pend_key = k; pend_fired = 0; pend_ms = 0; return 1; }
-	// field build 8: the side keys on home always wait to see whether they are held (short press acts when let go)
+	// Homestead build 8: the side keys on home always wait to see whether they are held (short press acts when let go)
 	if ((k == K_SK1 || k == K_SK2) && screen == S_HOME) { pend_key = k; pend_fired = 0; pend_ms = 0; return 1; }
-	// field build 7: P1 held on home with "P1 hold" at Default (a radio set up before this build): Dual watch, as if it were set
+	// Homestead build 7: P1 held on home with "P1 hold" at Default (a radio set up before this build): Dual watch, as if it were set
 	if (k == K_P1 && ls == SET_P1L && screen == S_HOME) { pend_key = k; pend_fired = 0; pend_ms = 0; return 1; }
 	// 1.3: SK1 held with no hold job set. On the VFO: straight back to the channels, from any mode. On a channel, with
 	// another zone in channel mode to go to: that zone (zone to zone without stepping through every channel). The
@@ -339,12 +372,12 @@ static void keys11_tick(uint32_t ms)
 		if (pend_ms >= 700 && !pend_fired) {
 			int ls = long_setting(pend_key); pend_fired = 1;
 			if ((pend_key == K_SK1 || pend_key == K_SK2) && ls >= 0 && ui_setting(ls)->v == ACT_PTTB) pttb_begin();	// (PR #204)
-			// field build 8: side keys held on home: top = Dual watch, bottom = Encrypt TX, also when the saved setting is
+			// Homestead build 8: side keys held on home: top = Dual watch, bottom = Encrypt TX, also when the saved setting is
 			// still the old default (SK1 hold Default 0, SK2 hold Quick settings 16)
 			else if (pend_key == K_SK1 && screen == S_HOME && !ui_setting(SET_SK1L)->v) key_action(11);
 			else if (pend_key == K_SK2 && screen == S_HOME && (ui_setting(SET_SK2L)->v == 0 || ui_setting(SET_SK2L)->v == 16 || ui_setting(SET_SK2L)->v == 17)) key_action(17);
 			else if (ls >= 0 && ui_setting(ls)->v) {
-				// field build 8: the new side-key hold defaults are for home only; elsewhere SK1 hold Default and SK2 hold
+				// Homestead build 8: the new side-key hold defaults are for home only; elsewhere SK1 hold Default and SK2 hold
 				// Quick settings act as before
 				int a = ui_setting(ls)->v;
 				if (screen != S_HOME && pend_key == K_SK1 && a == 11) a = 0;
@@ -353,13 +386,13 @@ static void keys11_tick(uint32_t ms)
 				else if (pend_key == K_SK1 && screen == S_HOME && radio_is_vfo()) { if (rv.scan) radio_scan(0); to_channels(); home_draw(); if (!radio_is_vfo()) ch_note(); }
 				else if (pend_key == K_SK1 && screen == S_HOME && radio_zone_ch_jump()) { home_draw(); ch_note(); }
 			}
-			else if (pend_key == K_P1 && ls == SET_P1L) key_action(11);	// field build 7: Default = Dual watch
+			else if (pend_key == K_P1 && ls == SET_P1L) key_action(11);	// Homestead build 7: Default = Dual watch
 			else if (0 && pend_key == K_SK1 && screen == S_HOME && radio_is_vfo()) { if (rv.scan) radio_scan(0); to_channels(); home_draw(); if (!radio_is_vfo()) ch_note(); }	// 1.3
 			else if (pend_key == K_SK1 && screen == S_HOME && radio_zone_ch_jump()) { home_draw(); ch_note(); }
 		}
 		return;
 	}
-	// field build 8: let go before 700 ms: the short press, now
+	// Homestead build 8: let go before 700 ms: the short press, now
 	if (!pend_fired && screen == S_HOME && pend_key == K_SK1 && !ui_setting(SET_SK1K)->v) { pend_key = 0; key_action(8); return; }	// top side key: next zone
 	if (!pend_fired && screen == S_HOME && pend_key == K_SK2 && !ui_setting(SET_SK2)->v) { pend_key = 0; key_action(9); home_live(); return; }	// bottom side key: TX power
 	int k = pend_key; pend_key = 0;
@@ -489,6 +522,7 @@ static void app_key(int k)
 	if (k == K_BACK && app_id == A_APRS && aprs_back_key()) return;
 	if (app_id == A_LIGHT) { gfx_clear(C_BG); backlight(1); if (light_home) { light_home = 0; screen = S_HOME; home_draw(); } else open_app(A_TOOLS); return; }	// any key: the light off (the white border too)
 	if (app_id == A_CLOCK && clock_confirm_key(k)) return;
+	if (k == K_BACK && app_id == A_FARM) { farm_key(k); return; }	// homestead17c: Back inside Farm Tools goes to its list first
 	if (k == K_BACK) {
 		if (app_id == A_DMRCHK || app_id == A_P25) { dvapps_back(app_id); return; }	// EA7JRS: back to DV
 		if (app_id == A_RADIOCHK || app_id == A_RSSI || app_id == A_TONE || app_id == A_REF || app_id == A_CLONE || app_id == A_SMETER) { if (app_id == A_TONE) tone_leave(0); open_app(A_TOOLS); return; }
@@ -497,8 +531,7 @@ static void app_key(int k)
 		if (app_id == A_DTMF) { if (!dtmf_back()) open_app(A_TOOLS); return; }
 		if (app_id == A_WIRESX) { if (!wiresx_back()) dvapps_back(A_WIRESX); return; }
 		if (msgs_should_return(app_id)) { msgs_back(app_id); return; }	// EA7JRS: back to MESSAGES
-		if (app_id == A_GW) { if (!gw_back()) dvapps_back(A_GW); return; }
-		if (app_id == A_SSDV || app_id == A_SSTV) { images_back(app_id); return; }	// EA7JRS (PR #123): back to IMAGES
+		if (app_id == A_GW) { if (!gw_back()) dvapps_back(A_GW); return; }		if (app_id == A_SSDV || app_id == A_SSTV) { images_back(app_id); return; }	// EA7JRS (PR #123): back to IMAGES
 		if (app_id == A_NET) { open_app(A_TOOLS); return; }
 		if (app_id == A_CHANNELS && zone_count() > 1) { open_app(A_ZONES); return; }
 		ui_leave_app(); return;
@@ -772,12 +805,12 @@ static void home_key(int k)
 		  home_live();
 		  if (!v0 && radio_zone() != z0) ch_note(); }	// 1.3: channel mode went on into the next ticked zone
 		return;
-	case K_P1: key_action(8); return;	// field build 7: P1 on home: next zone (was squelch down)
-	case K_P2: key_action(9); home_live(); return;	// field build 7: P2 on home: TX power Low > Mid > High (was squelch up); the band's L/M/H follows at once
+	case K_P1: key_action(8); return;	// Homestead build 7: P1 on home: next zone (was squelch down)
+	case K_P2: key_action(9); home_live(); return;	// Homestead build 7: P2 on home: TX power Low > Mid > High (was squelch up); the band's L/M/H follows at once
 	case K_HASH: radio_scan(!radio_scanning()); home_live(); return;	// # scans (the SCAN pill shows it), as on the UV-32
 	case K_BACK:
 		if (rv.scan) { radio_scan(0); home_live(); return; }	// 1.7 (PR #180, EA7JRS): Back stops the scan where it is, as PTT does
-		ab_swap(); return;			// field build 2: the house key on Home swaps A and B (typing digits handles Back earlier)	// 1.7 (PR #180, EA7JRS): Back stops the scan where it is, as PTT does
+		ab_swap(); return;			// Homestead build 2: the house key on Home swaps A and B (typing digits handles Back earlier)	// 1.7 (PR #180, EA7JRS): Back stops the scan where it is, as PTT does
 	case K_STAR:
 		if (rv.scan) {		// *: this one out until power-off; * again within 3 s: for good (1.3)
 			if (skip_ms < 3000) { skip_ms = 999999; toast(radio_scan_skip_last() ? "Left out of scans for good" : "Skipped until off only"); return; }
@@ -796,7 +829,7 @@ static void home_key(int k)
 		sk2_action(); return;
 	case K_SK1 + 100: return;
 	}
-	if (k == K_0 && !radio_is_vfo()) {	// 1.8-homestead: 1-key Last-Call DMR Voice Replay (zero RF TX)
+	if (k == K_0 && !radio_is_vfo()) {	// 1.8-homestead14: 1-key Last-Call DMR Voice Replay (zero RF TX)
 		farm_ui_toggle_replay();
 		return;
 	}
@@ -856,7 +889,7 @@ void ui_key(int k)
 {
 	idle_key_ms = 0; led_emerg_rx = 0;
 	radio_emerg_rx_ack();			// 1.8-homestead9: any key acknowledges a received DMR emergency alarm
-	if (farm_ui_key_intercept(k)) return;	// 1.8-homestead: Distress ACK, pin guide, beacon stop, check-in dismiss
+	if (farm_ui_key_intercept(k)) return;	// 1.8-homestead13: Distress ACK, pin guide, beacon stop, check-in dismiss
 	radio_wake();
 	if (screen == S_PIN) {
 		switch (pin_key(k)) {
@@ -997,8 +1030,7 @@ void ui_tick_idle(uint32_t ms)
 	hunt_detection_tick(ms);
 	{	// Auto lock (Settings): the keys lock after this long without a key (PTT still works)
 		static const uint32_t al[] = { 0, 60000, 120000, 300000, 600000 };
-		idle_key_ms += ms;
-		uint32_t lim = al[ui_setting(SET_AUTOLOCK)->v % 5];
+		idle_key_ms += ms;		uint32_t lim = al[ui_setting(SET_AUTOLOCK)->v % 5];
 		if (lim && !key_lock && idle_key_ms > lim && screen != S_PIN) { key_lock = 1; if (screen == S_HOME) { status_bar(); toast("Keys locked"); } }
 	}
 	morse_elapsed(ms); channel_name_elapsed(ms);

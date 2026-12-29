@@ -8,10 +8,10 @@
 #include "route.h"
 #include "radio.h"
 #include "ui.h"
-extern color_t ui_line[SAFE_W];	// field build 5: shared line buffer (home.c)
+extern color_t ui_line[SAFE_W];	// Homestead build 5: shared line buffer (home.c)
 
 // ---- apps ----
-// field build 2: the phone-style icon grid is replaced by a stock Baofeng DM-32UV style numbered list menu:
+// Homestead build 2: the phone-style icon grid is replaced by a stock Baofeng DM-32UV style numbered list menu:
 // header "Menu ... n/N", numbered rows, the selected row a flat cyan bar, softkeys "Select" / "Back" at the bottom.
 // The apps[] order is kept (the website builder's hide mask "WXAPPS" uses bit i for apps[i]); menu_order[] gives the
 // order on the menu. GAMES is left out.
@@ -34,7 +34,7 @@ static const app_t dock[] = {
 #define NAPPS ((int)(sizeof apps / sizeof apps[0]))
 static const volatile struct { char magic[8]; uint32_t hide; } appmask = { "WXAPPS", 0 };
 
-// field build 4: the stock Baofeng DM-32UV (L01.048) main menu: centred "Menu", 8 rows of a colour icon and a white
+// Homestead build 4: the stock Baofeng DM-32UV (L01.048) main menu: centred "Menu", 8 rows of a colour icon and a white
 // label, the selected row a light-grey bar with black text, a thin scrollbar at the right, softkeys OK | BACK.
 // Rows, header, scrollbar and softkeys are composed row by row in RAM and written once (no clear first: issue #74).
 enum { M_APP = 0, M_CALL, M_TEXT, M_SETUP };
@@ -44,9 +44,9 @@ typedef struct { uint8_t kind; uint8_t id; const char *name; uint8_t icon; } men
 static const menu_t menu_order[] = {
 	// stock 048 menu
 	{ M_APP, A_CONTACTS, "Talk Group", I_PERSON }, { M_APP, A_SCAN, "Scan", I_SCAN }, { M_APP, A_ZONES, "Zone", I_GLOBE },
+	{ M_APP, A_FARM, "Farm Tools", I_HUNT },	// homestead17c: right under Zone
 	{ M_APP, A_MSGS, "SMS", I_SMS }, { M_APP, A_RECENT, "Call Log", I_LOG }, { M_SETUP, 0, "Settings", I_GEAR },
 	{ M_APP, A_REPEAT, "Roaming", I_ROAM }, { M_APP, A_GPS, "GNSS", I_GNSS },
-	{ M_APP, A_FARM, "Farm Tools", I_HUNT },
 	// WaveX extras, same style
 	{ M_APP, A_CHANNELS, "Channel", I_CHAN }, { M_APP, A_DUAL, "Dual Watch", I_DUAL }, { M_APP, A_DV, "Digital / DMR", I_DIGI },
 	{ M_CALL, 0, "Call", I_CALL }, { M_TEXT, 0, "Text", I_TEXT }, { M_APP, A_WEATHER, "Weather (NOAA)", I_WX },
@@ -95,7 +95,7 @@ static void menu_open(int i)
 	if (m->kind == M_SETUP) { ui_open_settings_root(); return; }
 	if (m->kind == M_CALL) { open_app(A_CALL); return; }
 	if (m->kind == M_TEXT) { open_app(A_TEXT); return; }
-	// field build 6: Scan as on the stock 048: start (or stop) scanning and go straight to the home screen
+	// Homestead build 6: Scan as on the stock 048: start (or stop) scanning and go straight to the home screen
 	if (m->id == A_SCAN) { radio_scan(!radio_scanning()); ui_open_home(); return; }
 	open_app(m->id);
 }
@@ -269,7 +269,7 @@ void apps_key(int k)
 		}
 	} else typed = -1;
 	if (launcher.selected != old || (k >= K_0 && k <= K_9)) {
-		list_draw();	// field build 4: every row in one pass each (the scrollbar moves with the selection)
+		list_draw();	// Homestead build 4: every row in one pass each (the scrollbar moves with the selection)
 	}
 }
 

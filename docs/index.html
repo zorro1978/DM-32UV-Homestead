@@ -18,7 +18,7 @@
 <meta name="twitter:title" content="DM-32UV-Homestead Firmware for the Baofeng DM-32UV">
 <meta name="twitter:description" content="DM-32UV-Homestead Firmware is a free, GPL-3.0 fork of WaveX 1.8 for the Baofeng DM-32UV. Features, beginner install steps and a browser installer.">
 <meta name="twitter:image" content="https://zorro1978.github.io/DM-32UV-Homestead/img/og-image.png">
-<script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"DM-32UV-Homestead Firmware","applicationCategory":"Firmware","operatingSystem":"Baofeng DM-32UV","softwareVersion":"1.8-homestead2","license":"https://www.gnu.org/licenses/gpl-3.0.html","url":"https://zorro1978.github.io/DM-32UV-Homestead/","downloadUrl":"https://github.com/zorro1978/DM-32UV-Homestead/releases/tag/v1.8-homestead2","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"DM-32UV-Homestead Firmware","applicationCategory":"Firmware","operatingSystem":"Baofeng DM-32UV","softwareVersion":"1.8-homestead3","license":"https://www.gnu.org/licenses/gpl-3.0.html","url":"https://zorro1978.github.io/DM-32UV-Homestead/","downloadUrl":"https://github.com/zorro1978/DM-32UV-Homestead/releases/tag/v1.8-homestead3","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}}</script>
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="style.css">
 </head>
@@ -39,12 +39,12 @@
 
 <div class="hero" id="top">
   <div class="hero-inner">
-    <p class="eyebrow">Free firmware for the Baofeng DM-32UV &middot; Version 1.8-homestead2</p>
+    <p class="eyebrow">Free firmware for the Baofeng DM-32UV &middot; Version 1.8-homestead3</p>
     <h1>DM-32UV-Homestead Firmware</h1>
     <p class="pitch">An independent fork of WaveX 1.8 for the Baofeng DM-32UV handheld. It adds a field and farm suite on top of everything WaveX already does: DMR, P25, NXDN, YSF, M17, D-STAR, APRS, GPS and the rest.</p>
     <p class="credit">Built on <a href="https://github.com/uv32-wavex/wavex-dm32">WaveX 1.8</a> by the WaveX authors and contributors. Homestead is not an official WaveX release.</p>
     <div class="buttons">
-      <a class="btn btn-primary" href="dm32uv-homestead-v1.8-homestead2-installer.html">Install in your browser</a>
+      <a class="btn btn-primary" href="dm32uv-homestead-v1.8-homestead3-installer.html">Install in your browser</a>
       <a class="btn btn-secondary" href="https://github.com/zorro1978/DM-32UV-Homestead/releases/latest">Download</a>
       <a class="btn btn-ghost" href="https://github.com/zorro1978/DM-32UV-Homestead">GitHub</a>
     </div>
@@ -55,52 +55,67 @@
 <main>
 
 <section id="whats-new">
-  <h2>What&rsquo;s new in 1.8-homestead2</h2>
-  <ul class="needs">
-    <li><strong>GPS stays locked while receiving or scanning.</strong> Before, the radio could drop GPS data while it was busy and show "No fix" even with satellites locked. Radio Check now shows a <code>GPS err</code> count if any data is ever lost. <em>(From upstream WaveX <a href="https://github.com/uv32-wavex/wavex-dm32/pull/287">PR #287</a> by Jon Schulman, jonnyborbs.)</em></li>
-    <li><strong>FM squelch no longer sticks open after a strong signal.</strong> It now closes within about 2 seconds once the signal is gone, instead of staying open until you change channels. <em>(From upstream WaveX <a href="https://github.com/uv32-wavex/wavex-dm32/pull/263">PR #263</a> by wvunderground, KC8TAI.)</em></li>
-    <li><strong>Groundwork for UV-32 homing.</strong> Live Homing can now find a Baofeng UV-32 over FM text messages. That needs the upcoming UV-32 Homestead firmware on the UV-32 side.</li>
-  </ul>
+<h2>What's new in 1.8-homestead3</h2>
+<p class="lead">Eight new field and farm tools have been added to <strong>Menu → Farm Tools</strong>, along with faster menu navigation (<strong>Farm Tools</strong> now sits right under <strong>Zone</strong> in the main menu, <strong>Back</strong> returns to the Farm Tools list, and live screens no longer flicker).</p>
+<p>All screenshots and clips below are recordings from the desktop firmware simulator running 1.8-homestead3, not on-air camera footage.</p>
+<figure class="overview"><img loading="lazy" src="img/homestead3/whats-new-grid.png" width="1020" height="724" alt="What&#x27;s new in 1.8-homestead3"></figure>
+<ul class="features media-features">
+<li class="feature-media-dual"><h3>Fleet Move</h3><p>Sends an encrypted move command on your current DMR channel so every radio that hears it switches to your backup channel together (for example, VHF1 to UHF1). The sender waits 5 seconds, shows which radios acknowledged, and then switches itself.</p><p class="how"><strong>How to open:</strong> <strong>Menu → Farm Tools → Fleet Move</strong> (or assign Fleet Move to a side key).</p><div class="feature-media"><img loading="lazy" src="img/homestead3/fleet-move.png" width="1000" height="702" alt="Fleet Move"></div></li>
+<li><h3>RFI / Jam Watch with one-tap hop</h3><p>Samples the idle noise floor on your DMR channel and raises an <strong>RF JAM / RFI!</strong> alert if strong interference sits on the channel for 8 seconds with no valid DMR sync—handy when grain dryers, VFDs, or fence chargers swamp a channel. Press <strong>#</strong> to hop to the next channel in your band cycle.</p><p class="how"><strong>How to open:</strong> <strong>Menu → Farm Tools → RFI Watch</strong> (OK toggles on/off, Up/Down adjusts threshold, <strong>#</strong> hops).</p><div class="feature-media"><img loading="lazy" src="img/homestead3/rfi-watch.png" width="480" height="640" alt="RFI / Jam Watch with one-tap hop"></div></li>
+<li><h3>Speed Watch and session max log</h3><p>Watches your GPS speed against a limit you pick (10 to 45 mph). If a radio stays over the limit for 10 seconds, it beeps locally, logs the session top speed with time and grid square, and sends one short alert to the designated parent radio.</p><p class="how"><strong>How to open:</strong> <strong>Menu → Farm Tools → Speed Watch</strong>.</p><div class="feature-media"><video controls playsinline preload="none" poster="img/homestead3/speed-watch.png"><source src="video/speed-watch.mp4" type="video/mp4"></video><img loading="lazy" src="img/homestead3/speed-watch.png" width="480" height="640" alt="Speed Watch and session max log"></div></li>
+<li class="feature-media-dual"><h3>Range HOT / COLD with firing-fan alarm</h3><p>Marks a shooting range <strong>HOT</strong> across the fleet with a red banner and tracks which radios have pressed <strong>OK</strong> to acknowledge. You set the firing direction, distance (0.25 to 2.0 mi), and fan width (±15°, ±30°, or ±45°); any team radio whose GPS enters that fan triggers an <strong>IN FIRING FAN!</strong> alarm on both the walker's radio and the shooter's radio until you call <strong>COLD</strong>.</p><p class="how"><strong>How to open:</strong> <strong>Menu → Farm Tools → Range HOT/COLD</strong> (or assign Range HOT/COLD to a side key).</p><div class="feature-media"><video controls playsinline preload="none" poster="img/homestead3/range-hot-cold.png"><source src="video/range-hot-cold.mp4" type="video/mp4"></video><img loading="lazy" src="img/homestead3/range-hot-cold.png" width="1000" height="702" alt="Range HOT / COLD with firing-fan alarm"></div></li>
+<li><h3>EMCON (Go Dark)</h3><p>Turns off everything the radio would transmit or light up on its own—auto-replies, ACKs, GPS pings, beacons, echo, roger beeps, LEDs, and tones—so the radio only listens until you turn it back off. Manual PTT and Distress still work, and the setting resets on reboot.</p><p class="how"><strong>How to open:</strong> <strong>Menu → Farm Tools → EMCON (Go Dark)</strong> (or assign EMCON to a side key).</p><div class="feature-media"><video controls playsinline preload="none" poster="img/homestead3/emcon-dark.png"><source src="video/emcon-dark.mp4" type="video/mp4"></video><img loading="lazy" src="img/homestead3/emcon-dark.png" width="480" height="640" alt="EMCON (Go Dark)"></div></li>
+<li><h3>GPS-time synced channel rotation</h3><p>Steps all team radios through your four farm channels together on a shared schedule (every 5, 10, 15, or 30 minutes) calculated from GPS UTC time and your AES-256 key, with no move command transmitted over the air. It waits if a call is in progress, and Fleet Move or a Jam Hop automatically turns rotation off so nobody gets left behind.</p><p class="how"><strong>How to open:</strong> <strong>Menu → Farm Tools → Ch Rotation</strong>.</p><div class="feature-media"><video controls playsinline preload="none" poster="img/homestead3/ch-rotation.png"><source src="video/ch-rotation.mp4" type="video/mp4"></video><img loading="lazy" src="img/homestead3/ch-rotation.png" width="480" height="640" alt="GPS-time synced channel rotation"></div></li>
+<li class="feature-media-dual"><h3>Duress code (covert distress)</h3><p>Lets a radio send a silent, encrypted distress alert with GPS without showing an alarm on the sender's screen. You can trigger it either by holding <strong>1</strong> on the Status Ping screen (which looks like a normal <strong>COPY</strong> to anyone watching) or by entering a separate 4-digit Duress PIN on the lock screen; the rest of the fleet gets a red <strong>DURESS</strong> banner marked <strong>COVERT - DO NOT ACK</strong>.</p><p class="how"><strong>How to open:</strong> <strong>Menu → Farm Tools → Duress PIN</strong> to set or clear the 4-digit PIN, or hold <strong>1</strong> inside <strong>Menu → Farm Tools → Status Ping</strong>.</p><div class="feature-media"><video controls playsinline preload="none" poster="img/homestead3/duress-code.png"><source src="video/duress-code.mp4" type="video/mp4"></video><img loading="lazy" src="img/homestead3/duress-code.png" width="1000" height="702" alt="Duress code (covert distress)"></div></li>
+<li><h3>3-bearing DF Fix</h3><p>Helps track down a signal on your channel by combining two or three compass bearings taken from different GPS spots. Type a bearing or use your walking GPS heading, toggle <strong>*</strong> for body-shield null mode (+180°), and the radio solves the likely transmitter distance, bearing, and accuracy in metres—press <strong>#</strong> to save the fix as a waypoint.</p><p class="how"><strong>How to open:</strong> <strong>Menu → Farm Tools → DF Fix (3-Brg)</strong>.</p><div class="feature-media"><video controls playsinline preload="none" poster="img/homestead3/df-fix.png"><source src="video/df-fix.mp4" type="video/mp4"></video><img loading="lazy" src="img/homestead3/df-fix.png" width="480" height="640" alt="3-bearing DF Fix"></div></li>
+</ul>
 </section>
 
 <section id="features">
-  <h2>What Homestead adds on top of WaveX 1.8</h2>
-  <p class="lead">Most of these live under <strong>Menu &rarr; Farm Tools</strong>.</p>
-
-  <figure class="strip">
-    <img src="img/field-ui-features.png" width="1524" height="368" alt="Homestead feature screens: Farm Tools menu, Voice Replay, Battery Diag, Fleet Guard, RFI Watch and Live Homing">
-    <figcaption>Homestead feature screens</figcaption>
-  </figure>
-  <div class="panels" aria-label="Homestead feature screens">
-    <img src="img/feature-1.png" width="252" height="368" alt="Farm Tools menu">
-    <img src="img/feature-2.png" width="252" height="368" alt="Voice Replay">
-    <img src="img/feature-3.png" width="252" height="368" alt="Battery Diag">
-    <img src="img/feature-4.png" width="252" height="368" alt="Fleet Guard">
-    <img src="img/feature-5.png" width="252" height="368" alt="RFI Watch">
-    <img src="img/feature-6.png" width="252" height="368" alt="Live Homing">
-  </div>
-
-  <ul class="features">
-    <li><h3>Last-Call AMBE+2 Voice Replay</h3><p>Keeps the last incoming DMR transmission (about 8 s of compressed AMBE+2 frames) in RAM. Press <strong>0</strong> on the idle Home screen, or open <strong>Farm Tools &rarr; Voice Replay</strong>, to play it back on the speaker. Playback is local and transmits nothing.</p></li>
-    <li><h3>Battery Cold-Sag Auto-Stepdown</h3><p>Compares battery voltage at idle with the voltage under transmit load. <strong>Farm Tools &rarr; Battery Diag</strong> rates the pack <code>OK</code>, <code>COLD</code> or <code>WEAK</code>. If a cold or worn pack sags below 6800 mV while transmitting, the radio steps TX power down (H&rarr;M&rarr;L) so the call finishes instead of the radio browning out. Link Check replies also carry the other radio&rsquo;s battery %.</p></li>
-    <li><h3>Fleet Guard allowlist and IV replay alert</h3><p>On encrypted channels, GPS ping auto-replies, Link Check, Send Pin and the other farm data messages are answered only when they decrypt correctly under AES-256 <strong>and</strong> come from a radio in the allowlist. The allowlist is <strong>your own Private Call contacts</strong>, so you set it up by adding your team&rsquo;s radios as Private Call contacts. If no Private Call contacts are saved, the ID check is skipped and only AES-256 authentication is enforced. Clear, wrong-key, unknown-ID and repeated-IV (replayed) traffic is counted as <code>UNAUTH</code> / <code>REPLAY</code> and recorded in the Activity Log. <strong>Farm Tools &rarr; Fleet Guard</strong>: OK toggles it, # resets the counters.</p></li>
-    <li><h3>Silent RFI Watch and Cross-Band Hop</h3><p>DMR goes quiet when interference swamps the channel. RFI Watch samples the idle noise floor and raises <code>RF JAM / RFI</code> when the noise stays high (about 8 s) with no valid DMR sync. Press <strong>#</strong> to hop to the next band in the cycle VHF1 &rarr; UHF1 &rarr; VHF2 &rarr; UHF2.</p></li>
-    <li><h3>Live Homing</h3><p>Locks onto a moving radio and shows a large arrow with distance, speed, heading and fix age. It refreshes with silent encrypted GPS pings every 30 or 60 s and chimes inside 50 m. Start it with <strong>6</strong> in Contacts / Talk Group, or from <strong>Farm Tools &rarr; Live Homing</strong>.</p></li>
-    <li><h3>Silent Link Check</h3><p>A one-tap, AES-256 authenticated probe (<strong>5</strong> in Contacts / Talk Group) that reports whether the other radio can hear you, with signal levels and battery.</p></li>
-    <li><h3>LRRP GPS Ping, with distance, bearing and speed</h3><p>Standard Motorola LRRP position requests (UDP 4001) with auto-reply. The Home screen caller line and the Last Talker banner show distance and bearing.</p></li>
-    <li><h3>GPS Geofence</h3><p>Alerts when a tracked radio leaves or enters a radius around a saved point.</p></li>
-    <li><h3>Breadcrumbs</h3><p>A short position trail for each radio, with a movement direction.</p></li>
-    <li><h3>Saved Waypoints and Send Pin</h3><p>Save positions on the radio, get guidance back to one, and send a saved pin to another radio as an encrypted waypoint.</p></li>
-    <li><h3>Offline Sunrise/Sunset and Auto-Sunset Night Mode</h3><p>Calculates sunrise and sunset from the GPS position and date with no network, and can dim the screen and soften chimes automatically after sunset.</p></li>
-    <li><h3>Solo Auto-Echo</h3><p>Replies to a lone radio&rsquo;s transmission with the signal level it was heard at, so you can check coverage by yourself.</p></li>
-    <li><h3>Missed Activity Log</h3><p>An 8-entry newest-first log of missed calls, pings, alerts and Fleet Guard events.</p></li>
-    <li><h3>Issue #260 TX power fix</h3><p>The TX power actually in use is shown and applied consistently (L/M/H badges, SK2 toggle).</p></li>
-  </ul>
-
-  <p class="carried">Also carried from the same development line: Auto-Power, Check-In Watch, Coverage Map, Find-Radio Beacon, Status Pings, encrypted Distress, Last Talker, TG reply, per-zone last channel, low-battery warning and the received-emergency alarm. The start-up screen is upstream WaveX 1.8&rsquo;s original WaveX logo.</p>
+<h2>Every Homestead feature on top of WaveX 1.8</h2>
+<p class="lead">Built on <strong><a href="https://github.com/uv32-wavex/wavex-dm32">WaveX 1.8</a></strong> by the WaveX authors and contributors. Homestead keeps everything WaveX already does and adds the full field and farm suite below. All screens shown are simulator recordings.</p>
+<h3>Main Menu &amp; Home Screen Additions</h3>
+<ul class="features media-features">
+<li class="feature-media-dual"><h3>Farm Tools right under Zone</h3><p>Press <strong>Menu</strong> then <strong>4</strong> to jump straight into Farm Tools, with <strong>Back</strong> returning to the Farm Tools list.</p><div class="feature-media"><img loading="lazy" src="img/homestead3/main-menu-farm-tools.png" width="480" height="640" alt="Menu"><img loading="lazy" src="img/homestead3/farm-tools-menu.png" width="480" height="640" alt="Farm Tools"><img loading="lazy" src="img/homestead3/farm-tools-menu-new.png" width="480" height="640" alt="Farm Tools"></div></li>
+<li><h3>Last Talker banner, honest TX power, and Auto-Power</h3><p>The Home screen keeps the last caller's name, age, and GPS distance/bearing visible after the call ends, shows the real TX power in use (<strong>L</strong> / <strong>M</strong> / <strong>H</strong>) with an <strong>AUTO</strong> indicator when Link-Margin Auto-Power is active, and flags incoming DMR emergency calls across the full caller row in red.</p><div class="feature-media"><img loading="lazy" src="img/homestead3/home-last-talker-power.png" width="480" height="640" alt="Last Talker banner, honest TX power, and Auto-Power"></div></li>
+<li><h3>Also on Home and Settings</h3><p><strong>NO KEY</strong> warning on encrypted calls without a matching key, per-channel encryption lock (Force AES / Force Clear), Talk Group and Dual Watch reply hang windows, per-zone last-channel memory, and an idle low-battery beep under 15%.</p><div class="feature-media"><img loading="lazy" src="img/homestead3/home-emerg-rx.png" width="480" height="640" alt="Emergency RX"></div></li>
+</ul>
+<h3>Complete Farm Tools Suite (25 Tools)</h3>
+<ul class="features media-features">
+<li><h3>Voice Replay</h3><p>Keeps the last incoming DMR transmission (up to 8 seconds of AMBE+2 audio) in RAM for local speaker playback with zero RF transmit. Open with <strong>0</strong> on idle Home or <strong>Menu → Farm Tools → Voice Replay</strong>.</p><div class="feature-media"><img loading="lazy" src="img/homestead3/voice-replay.png" width="480" height="640" alt="Voice Replay"></div></li>
+<li><h3>Battery Diag (Cold-Sag Auto-Stepdown)</h3><p>Compares idle battery voltage against voltage under transmit load, rates the pack <strong>OK</strong>, <strong>COLD</strong>, or <strong>WEAK</strong>, and automatically steps TX power down (H → M → L) if the pack sags below 6800 mV so your call finishes instead of browning out. Open via <strong>Menu → Farm Tools → Battery Diag</strong>.</p><div class="feature-media"><img loading="lazy" src="img/homestead3/battery-diag.png" width="480" height="640" alt="Battery Diag (Cold-Sag Auto-Stepdown)"></div></li>
+<li><h3>Fleet Guard</h3><p>On encrypted channels, only answers farm data messages that decrypt cleanly under AES-256 and come from your Private Call contacts. Counts unauthorized and repeated-IV (replay) traffic in the Activity Log. Open via <strong>Menu → Farm Tools → Fleet Guard</strong>.</p><div class="feature-media"><img loading="lazy" src="img/homestead3/fleet-guard.png" width="480" height="640" alt="Fleet Guard"></div></li>
+<li><h3>RFI Watch</h3><p>Monitors the idle noise floor for interference and provides one-tap <strong>#</strong> cross-band hopping. Open via <strong>Menu → Farm Tools → RFI Watch</strong>.</p><div class="feature-media"><img loading="lazy" src="img/homestead3/rfi-watch.png" width="480" height="640" alt="RFI Watch"></div></li>
+<li class="feature-media-dual"><h3>Live Homing (DMR &amp; UV-32 FM TEXT)</h3><p>Locks onto a moving team radio—either a DM-32UV over encrypted DMR or a UV-32 over FM TEXT—and shows a large direction arrow with distance, speed, heading, and fix age, chiming inside 50 m. Open via <strong>Menu → Farm Tools → Live Homing</strong> or press <strong>6</strong> in Contacts / Talk Group.</p><div class="feature-media"><img loading="lazy" src="img/homestead3/live-homing.png" width="480" height="640" alt="Live Homing (DMR &amp; UV-32 FM TEXT)"><video controls playsinline preload="none" poster="img/homestead3/live-homing.png"><source src="video/live-homing.mp4" type="video/mp4"></video><img loading="lazy" src="img/homestead3/uv32-homing.png" width="480" height="640" alt="Live Homing — UV-32 (FM TEXT)"></div></li>
+<li><h3>Link Check</h3><p>One-tap AES-256 probe that checks whether another radio can hear you and returns both signal levels, motion, and battery percentage with no audio on the other end. Open via <strong>Menu → Farm Tools → Link Check</strong> or press <strong>5</strong> in Contacts / Talk Group.</p><div class="feature-media"><img loading="lazy" src="img/homestead3/link-check.png" width="480" height="640" alt="Link Check"></div></li>
+<li><h3>Geofence</h3><p>Alerts when a tracked radio enters or leaves a set radius (0.25 to 5.0 mi) around your current spot, a saved waypoint, or your moving position. Open via <strong>Menu → Farm Tools → Geofence</strong>.</p><div class="feature-media"><img loading="lazy" src="img/homestead3/geofence.png" width="480" height="640" alt="Geofence"></div></li>
+<li><h3>Breadcrumbs</h3><p>Keeps the last 5 GPS positions and signal levels for up to 4 team radios and shows which way each one is moving. Open via <strong>Menu → Farm Tools → Breadcrumbs</strong>.</p><div class="feature-media"><img loading="lazy" src="img/homestead3/breadcrumbs.png" width="480" height="640" alt="Breadcrumbs"></div></li>
+<li><h3>Distress</h3><p>Hold <strong>OK</strong> for 2 seconds to force high power and broadcast an encrypted GPS distress burst every 30 seconds until acknowledged or cancelled. Open via <strong>Menu → Farm Tools → Distress</strong>.</p><div class="feature-media"><img loading="lazy" src="img/homestead3/distress.png" width="480" height="640" alt="Distress"></div></li>
+<li><h3>Waypoints &amp; Send Pin</h3><p>Save up to 6 GPS spots on the radio, get bearing/distance guidance back to any of them, and send a saved pin to another radio as an encrypted waypoint. Open via <strong>Menu → Farm Tools → Waypoints</strong>.</p><div class="feature-media"><img loading="lazy" src="img/homestead3/waypoints.png" width="480" height="640" alt="Waypoints &amp; Send Pin"></div></li>
+<li><h3>Daylight</h3><p>Calculates local sunrise, sunset, and last light (civil twilight) completely offline from your GPS position and date. Open via <strong>Menu → Farm Tools → Daylight</strong>.</p><div class="feature-media"><img loading="lazy" src="img/homestead3/daylight.png" width="480" height="640" alt="Daylight"></div></li>
+<li><h3>Echo Test</h3><p>Leave a base or house radio armed in Echo Test and key up from the field; it replies with the signal level you were heard at so you can check coverage solo. Open via <strong>Menu → Farm Tools → Echo Test</strong>.</p><div class="feature-media"><img loading="lazy" src="img/homestead3/echo-test.png" width="480" height="640" alt="Echo Test"></div></li>
+<li><h3>Night Mode</h3><p>Dims the backlight and softens chimes manually or automatically after sunset (Distress alarms still sound at full volume). Open via <strong>Menu → Farm Tools → Night Mode</strong>.</p><div class="feature-media"><img loading="lazy" src="img/homestead3/night-mode.png" width="480" height="640" alt="Night Mode"></div></li>
+<li><h3>Activity Log</h3><p>Keeps the newest 8 missed calls, status pings, alerts, and Fleet Guard events with distance and signal level, and lets you send a quick <strong>COPY</strong> reply. Open via <strong>Menu → Farm Tools → Activity Log</strong>.</p><div class="feature-media"><img loading="lazy" src="img/homestead3/activity-log.png" width="480" height="640" alt="Activity Log"></div></li>
+<li><h3>Check-In Watch</h3><p>Watches a chosen radio on a 15, 30, or 60 minute timer; any voice call or GPS reply resets the clock, and a missed check-in raises a local alert. Open via <strong>Menu → Farm Tools → Check-In Watch</strong>.</p><div class="feature-media"><img loading="lazy" src="img/homestead3/checkin-watch.png" width="480" height="640" alt="Check-In Watch"></div></li>
+<li><h3>Coverage Map</h3><p>Logs VHF and UHF signal levels across 8 compass sectors around your property so you can see which band works best in each direction. Open via <strong>Menu → Farm Tools → Coverage Map</strong>.</p><div class="feature-media"><img loading="lazy" src="img/homestead3/coverage-map.png" width="480" height="640" alt="Coverage Map"></div></li>
+<li><h3>Find Radio</h3><p>Triggers a 60-second locating beacon on a misplaced radio and shows a live RSSI meter with rising-pitch beeps as you get closer. Open via <strong>Menu → Farm Tools → Find Radio</strong>.</p><div class="feature-media"><img loading="lazy" src="img/homestead3/find-radio.png" width="480" height="640" alt="Find Radio"></div></li>
+<li><h3>Status Ping</h3><p>Sends a one-key encrypted <strong>COPY</strong>, <strong>ON MY WAY</strong>, or <strong>CALL ME</strong> message with your GPS position, speed, and heading attached. Open via <strong>Menu → Farm Tools → Status Ping</strong>.</p><div class="feature-media"><img loading="lazy" src="img/homestead3/status-ping.png" width="480" height="640" alt="Status Ping"></div></li>
+<li class="feature-media-dual"><h3>Fleet Move</h3><p>Coordinated encrypted channel switch across the fleet with live ACK tracking. Open via <strong>Menu → Farm Tools → Fleet Move</strong>.</p><div class="feature-media"><img loading="lazy" src="img/homestead3/fleet-move.png" width="1000" height="702" alt="Fleet Move"></div></li>
+<li><h3>Speed Watch</h3><p>GPS speed limit monitor, session top-speed log, and parent radio alert. Open via <strong>Menu → Farm Tools → Speed Watch</strong>.</p><div class="feature-media"><img loading="lazy" src="img/homestead3/speed-watch.png" width="480" height="640" alt="Speed Watch"></div></li>
+<li class="feature-media-dual"><h3>Range HOT/COLD</h3><p>Fleet-wide live-fire status banner, ACK tracking, and GPS firing-fan intrusion alarm. Open via <strong>Menu → Farm Tools → Range HOT/COLD</strong>.</p><div class="feature-media"><img loading="lazy" src="img/homestead3/range-hot-cold.png" width="1000" height="702" alt="Range HOT/COLD"></div></li>
+<li><h3>EMCON (Go Dark)</h3><p>One-switch receive-only silent mode that suppresses all automatic transmissions, LEDs, and beeps. Open via <strong>Menu → Farm Tools → EMCON (Go Dark)</strong>.</p><div class="feature-media"><img loading="lazy" src="img/homestead3/emcon-dark.png" width="480" height="640" alt="EMCON (Go Dark)"></div></li>
+<li><h3>Ch Rotation</h3><p>Automatic GPS-UTC synced channel rotation across your four farm channels. Open via <strong>Menu → Farm Tools → Ch Rotation</strong>.</p><div class="feature-media"><img loading="lazy" src="img/homestead3/ch-rotation.png" width="480" height="640" alt="Ch Rotation"></div></li>
+<li><h3>DF Fix (3-Brg)</h3><p>Two- or three-bearing signal triangulation with live RSSI meter and waypoint save. Open via <strong>Menu → Farm Tools → DF Fix (3-Brg)</strong>.</p><div class="feature-media"><img loading="lazy" src="img/homestead3/df-fix.png" width="480" height="640" alt="DF Fix (3-Brg)"></div></li>
+<li class="feature-media-dual"><h3>Duress PIN</h3><p>Covert 4-digit unlock PIN and hidden Status Ping trigger for silent distress alerts. Open via <strong>Menu → Farm Tools → Duress PIN</strong>.</p><div class="feature-media"><img loading="lazy" src="img/homestead3/duress-code.png" width="1000" height="702" alt="Duress PIN"><img loading="lazy" src="img/homestead3/duress-pin.png" width="480" height="640" alt="Duress PIN"></div></li>
+</ul>
+  <p class="carried">The start-up screen is upstream WaveX 1.8&rsquo;s original WaveX logo.</p>
 
   <h3>Settings storage</h3>
   <p>The Homestead settings live in their own flash sector. <code>sizeof(saved_t)</code> is unchanged at 2120 bytes, so channels, zones, contacts and encryption keys already on the radio are left alone when you install it.</p>
+</section>
+
+<section id="uv32-coming-soon">
+  <div class="teaser"><h2>Coming soon: UV-32 Homestead</h2><p>A companion Homestead firmware for the analog Baofeng UV-32 is currently in private field testing. It will be posted here once testing is finished.</p></div>
 </section>
 
 <section id="before">
@@ -119,13 +134,13 @@
   <h2>How to install it (the easy way)</h2>
 
   <div class="hosted">
-    <p>The installer and the backup page are also on this website, so you can open them straight from here instead of downloading them: <a href="dm32uv-homestead-v1.8-homestead2-installer.html">open the installer</a> &middot; <a href="dm32-backup.html">open the backup page</a>. They are the same files as on the Releases page. Use Chrome or Edge on a computer.</p>
+    <p>The installer and the backup page are also on this website, so you can open them straight from here instead of downloading them: <a href="dm32uv-homestead-v1.8-homestead3-installer.html">open the installer</a> &middot; <a href="dm32-backup.html">open the backup page</a>. They are the same files as on the Releases page. Use Chrome or Edge on a computer.</p>
   </div>
 
   <ol class="steps">
     <li>
       <h3>Step 1: Download two files</h3>
-      <p>From the <a href="https://github.com/zorro1978/DM-32UV-Homestead/releases/latest">Releases page</a>, download <code>dm32uv-homestead-v1.8-homestead2-installer.html</code> and <code>dm32-backup.html</code>. Save both somewhere easy to find, like your Desktop.</p>
+      <p>From the <a href="https://github.com/zorro1978/DM-32UV-Homestead/releases/latest">Releases page</a>, download <code>dm32uv-homestead-v1.8-homestead3-installer.html</code> and <code>dm32-backup.html</code>. Save both somewhere easy to find, like your Desktop.</p>
     </li>
     <li>
       <h3>Step 2: Back up your radio (don&rsquo;t skip this)</h3>
@@ -152,8 +167,8 @@
     <li>
       <h3>Step 5: Install</h3>
       <ol>
-        <li>Double-click <code>dm32uv-homestead-v1.8-homestead2-installer.html</code> so it opens in Chrome or Edge.</li>
-        <li>Under <strong>1. Choose what to install</strong>, keep <strong>WaveX 1.8-homestead2</strong> picked, then choose your Baofeng <code>.bin</code> file.</li>
+        <li>Double-click <code>dm32uv-homestead-v1.8-homestead3-installer.html</code> so it opens in Chrome or Edge.</li>
+        <li>Under <strong>1. Choose what to install</strong>, keep <strong>WaveX 1.8-homestead3</strong> picked, then choose your Baofeng <code>.bin</code> file.</li>
         <li>Tick the box that says you have a backup. Also tick the red box that says you understand this is beta software.</li>
         <li>Click <strong>Connect and install</strong>, then pick your cable from the list.</li>
         <li>Wait 1 to 2 minutes. <strong>Don&rsquo;t unplug anything or turn off the radio</strong> until it says it&rsquo;s done.</li>

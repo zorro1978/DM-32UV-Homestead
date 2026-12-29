@@ -166,7 +166,9 @@ static void panel_update_backlight(front_panel_t *panel, int key, uint32_t ms)
 	uint32_t limit = ui_backlight_ms();
 	// 1.8-homestead9: a received signal also wakes the screen when When idle is Dark (as with Dim + signal), and while the
 	// signal is there the idle timer is held, so a long call doesn't go dark and light again (flicker)
-	int wake_rx = ui_wake_on_signal() || ui_idle_dark();
+	int emcon = farm_emcon_is_on();
+	if (emcon) limit = 5000u;
+	int wake_rx = emcon ? 0 : (ui_wake_on_signal() || ui_idle_dark());
 	if (rv.rx && wake_rx) { if (!panel->lit) panel_wake(panel); panel->idle_ms = 0; }
 	if (ui_pc_active()) { panel->idle_ms = 0; panel_wake(panel); }
 	if (ui_page_wake()) { panel_wake(panel); panel->idle_ms = 0; }
@@ -184,6 +186,7 @@ static void panel_update_leds(const front_panel_t *panel, uint32_t ms)
 	led_in_t in = { (uint8_t)ui_led_mode(), rv.tx, rv.rx, rv.blocked, (uint8_t)(f & 1), (uint8_t)((f >> 1) & 1), (uint8_t)radio_scanning(),
 		(uint8_t)(rv.battery_mv && rv.battery < 15), (uint8_t)panel->lit };
 	led_step(&in, ms, &g, &r);
+	if (farm_emcon_is_on()) { g = 0; r = 0; }
 	if (r != r_on) { r_on = r; pin_out(PIN_LED_RED, r); }
 	if (g != g_on) { g_on = g; pin_out(PIN_LED_GREEN, g); }
 }
@@ -224,7 +227,7 @@ int main(void)
 	c7_init(cal_tx_center());
 	codec_start();		// the voice codec from the slot to RAM (if the installer put one there)
 	rf_init();		// the receiver: which RF section, then idle
-	boot_jingle(0, 0);			// field build 2: start-up always silent; 1.8-homestead9: no WaveX waves over the start-up picture	// field build 2: start-up always silent (was ui_boot_sound()); the waves still show over our picture
+	boot_jingle(0, 0);			// Homestead build 2: start-up always silent; 1.8-homestead9: no WaveX waves over the start-up picture	// Homestead build 2: start-up always silent (was ui_boot_sound()); the waves still show over our picture
 	radio_init();		// the codeplug's channels, the receiver on the first channel
 	port_init();		// the cable: PC link, hotspot or KISS
 	read_battery();

@@ -113,22 +113,31 @@ void radio_set_roger(int on);
 void radio_set_roger_level(int v);	// 1.5: 0 High, 1 Mid, 2 Low
 void radio_retune(void);			// 1.5: set the receiver up again as it is
 void radio_dmr_replies(int on);		// 1.5 (#75): answer DMR private-call requests, checks, alerts, confirmed texts
-void radio_gps_ping_reply(int on);	// 1.8-homestead: auto-reply to on-demand LRRP GPS position pings (default On)
+void radio_gps_ping_reply(int on);	// 1.8-homestead11: auto-reply to on-demand LRRP GPS position pings (default On)
 int radio_gps_ping(uint32_t dst);
-int radio_power_is_auto(int vf, int z, int i);		// 1.8-homestead: 1 when Link-Margin Auto-Power drives this channel
+int radio_power_is_auto(int vf, int z, int i);		// 1.8-homestead12: 1 when Link-Margin Auto-Power drives this channel
 int radio_power_is_auto_now(void);
-void radio_set_auto_power(int on);			// 1.8-homestead: Settings > DMR & digital > Auto TX power
-void radio_set_find_beacon(int on);			// 1.8-homestead: Settings > DMR & digital > Find beacon
-int radio_send_status_ping(uint32_t dst, uint8_t code);	// 1.8-homestead: 1=COPY, 2=ON MY WAY, 3=CALL ME (+ GPS)
-int radio_send_find_beacon(uint32_t dst, uint8_t cmd);	// 1.8-homestead: 1=START, 2=STOP
-int radio_send_link_check(uint32_t dst);		// 1.8-homestead: silent 1-tap WXL link check
-int radio_send_distress(int is_ack);			// 1.8-homestead: encrypted WXD distress burst / ACK
+void radio_set_auto_power(int on);			// 1.8-homestead12: Settings > DMR & digital > Auto TX power
+void radio_set_find_beacon(int on);			// 1.8-homestead12: Settings > DMR & digital > Find beacon
+int radio_send_status_ping(uint32_t dst, uint8_t code);	// 1.8-homestead12: 1=COPY, 2=ON MY WAY, 3=CALL ME (+ GPS)
+int radio_send_find_beacon(uint32_t dst, uint8_t cmd);	// 1.8-homestead12: 1=START, 2=STOP
+int radio_send_link_check(uint32_t dst);		// 1.8-homestead13: silent 1-tap WXL link check
+int radio_send_distress(int is_ack);			// 1.8-homestead13: encrypted WXD distress burst / ACK
 int radio_send_waypoint(uint32_t dst, uint8_t slot, int32_t lat_e5, int32_t lon_e5);
 int radio_send_homing_ping(uint32_t dst);
 int radio_tx_power_live(void);
 void radio_tx_stepdown(int new_pwr);
-int radio_farm_band_hop(char *out_name, int out_sz);	// 1.8-homestead: WXP pin share
-uint32_t radio_farm_ms(void);				// 1.8-homestead: monotonic ms clock for farm features	// 1.8-homestead: send LRRP GPS position ping to a DMR ID on active DMR channel
+int radio_farm_band_hop(char *out_name, int out_sz);
+int radio_farm_cur_ch_idx(void);
+int radio_farm_switch_freq(uint32_t rx_hz, char *out_name, int out_sz);
+int radio_farm_start_move(uint8_t target_idx);
+int radio_farm_move_next(void);
+int radio_send_range_hot(void);
+int radio_send_range_cold(void);
+int radio_send_range_ack(uint32_t shooter_id);
+int radio_send_duress(void);
+int radio_farm_take_rot_off_reason(char *out, int sz);	// 1.8-homestead13: WXP pin share
+uint32_t radio_farm_ms(void);				// 1.8-homestead12: monotonic ms clock for farm features	// 1.8-homestead11: send LRRP GPS position ping to a DMR ID on active DMR channel
 void radio_set_busylock(int on);
 void radio_burst(int on);		// 1750 Hz tone while transmitting (repeater access)
 uint32_t radio_tx_seconds(void);
@@ -305,10 +314,10 @@ uint32_t radio_duty_ms(void);		// ms on the air in the last 6 minutes
 void radio_duty_add(uint32_t ms);
 void radio_hotspot(int on, uint32_t hz, int cc);	// hotspot mode: DMR receive on hz (0: back to the channel)
 int radio_power(void);
-int radio_power_now(void);		// 1.8-homestead: the TX power in use on the receiver's channel: SK2 override, else the channel's own, else the setting
-int radio_power_at(int vf, int z, int i);	// 1.8-homestead: the same for any side's channel (vf: that side is the VFO)
-int radio_power_step(int *global);	// 1.8-homestead: SK2: next TX power for the side in use; *global = 1 when the radio's setting is to step
-int radio_use_side(int *z, int *i);	// 1.8-homestead: the side in use: 1 if it is the VFO
+int radio_power_now(void);		// 1.8-homestead10: the TX power in use on the receiver's channel: SK2 override, else the channel's own, else the setting
+int radio_power_at(int is_vfo, int z, int i);	// 1.8-homestead10: same for any channel (side B on Home)
+int radio_power_step(int *global);	// 1.8-homestead10: SK2 Power toggle; sets *global=1 if it changed the global setting
+int radio_use_side(int *z, int *i);	// 1.8-homestead10: the side in use: 1 if it is the VFO
 // 1.1
 void radio_set_scan_all(int on);		// the scan goes through every one of your zones (and the codeplug's)
 void radio_set_prio_watch(int on);		// a look at the priority channel every 2 s (scanning or not)
@@ -324,3 +333,4 @@ void radio_wx_quiet(uint32_t ms);	// a SAME header not for you: the 1050 Hz tone
 int radio_peek(uint32_t hz);		// a quick reading of another frequency and back (-200: not now, something is heard)
 void radio_wake(void);				// a key was pressed: no nap now
 int radio_dstar_dev(int step);		// 1.8 (#175): the D-STAR transmit deviation, Hz; step >= 0 goes to the next (kept)
+

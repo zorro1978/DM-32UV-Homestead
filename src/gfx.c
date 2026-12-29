@@ -92,6 +92,9 @@ static int clip(int *x, int *y, int *w, int *h)
 	return *w > 0 && *h > 0;
 }
 
+uint8_t gfx_dry;
+uint32_t gfx_sig;
+
 void gfx_fill(int x, int y, int w, int h, color_t c)
 {
 	if (!clip(&x, &y, &w, &h)) return;

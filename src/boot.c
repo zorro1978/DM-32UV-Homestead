@@ -5,6 +5,7 @@
 #include "boot.h"
 #include "gfx.h"
 #include "voice.h"
+#include "farm.h"
 #include "board.h"
 #include "fonts.h"
 #include "version.h"
@@ -89,7 +90,7 @@ void boot_jingle(int sound, int waves)
 }
 
 // single tones for Morse practice (0 Hz: a rest), then beep_done() lets them play out
-void beep_tone(uint32_t hz, uint32_t ms) { voice_init(); note(hz, ms, 70); }
+void beep_tone(uint32_t hz, uint32_t ms) { if (farm_emcon_is_on()) return; voice_init(); note(hz, ms, 70); }
 void beep_done(void) { finish(); }
 
 // 1.8-homestead9: received DMR emergency alarm. Six bursts of three hi/lo pairs (1760 / 1175 Hz, 120 ms each), one burst
@@ -105,7 +106,7 @@ void beep_alarm_stop(void) { alm_on = 0; }
 int beep_alarm_on(void) { return alm_on; }
 void beep_alarm_tick(uint32_t ms, int busy)
 {
-	if (!alm_on || busy) return;
+	if (!alm_on || busy || farm_emcon_is_on()) return;
 	if (!voice_room()) return;			// try again next pass
 	int16_t f[160];
 	uint32_t hz = 0;
@@ -128,7 +129,7 @@ void beep_alarm_tick(uint32_t ms, int busy)
 }
 // a short tone that doesn't wait to play out (beep_done blocks ~0.4 s): for use while transmitting, where the main
 // loop must keep feeding the mic encoder. The speaker goes off again with voice_idle_check
-void beep_quick(uint32_t hz, uint32_t ms) { static const int16_t z[160]; voice_init(); note(hz, ms, 70); voice_out(z); voice_out(z); }
+void beep_quick(uint32_t hz, uint32_t ms) { if (farm_emcon_is_on()) return; static const int16_t z[160]; voice_init(); note(hz, ms, 70); voice_out(z); voice_out(z); }
 
 void chime(void)			// a new message: two quick rising notes, twice
 {

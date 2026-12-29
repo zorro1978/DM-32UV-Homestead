@@ -63,6 +63,7 @@ void disp_wake(void)
 
 void disp_window(int x, int y, int w, int h)
 {
+	if (gfx_dry) { gfx_sig_mix((uint32_t)x | (uint32_t)y << 16); gfx_sig_mix((uint32_t)w | (uint32_t)h << 16); return; }
 	int x1 = x + w - 1, y1 = y + h - 1;
 	cmd(0x2A); dat((uint8_t)(x >> 8)); dat((uint8_t)x); dat((uint8_t)(x1 >> 8)); dat((uint8_t)x1);
 	cmd(0x2B); dat((uint8_t)(y >> 8)); dat((uint8_t)y); dat((uint8_t)(y1 >> 8)); dat((uint8_t)y1);
@@ -72,6 +73,7 @@ void disp_window(int x, int y, int w, int h)
 void knob_sample(void);	// main.c: the knob read during long draws, so its clicks aren't lost (PR #245)
 void disp_color(color_t c, uint32_t n)
 {
+	if (gfx_dry) { gfx_sig_mix(c); gfx_sig_mix(n); return; }
 	c = gfx_out(c);
 	uint8_t hi = (uint8_t)(c >> 8), lo = (uint8_t)c;
 	while (n--) { dat(hi); dat(lo); if (!(n & 255)) knob_sample(); }
@@ -79,5 +81,6 @@ void disp_color(color_t c, uint32_t n)
 
 void disp_push(const color_t *px, uint32_t n)
 {
+	if (gfx_dry) { while (n--) gfx_sig_mix(*px++); return; }
 	while (n--) { color_t c = gfx_out(*px++); dat((uint8_t)(c >> 8)); dat((uint8_t)c); if (!(n & 255)) knob_sample(); }
 }

@@ -8,9 +8,22 @@
 
 > **Built on WaveX.** This project is derived from [uv32-wavex/wavex-dm32](https://github.com/uv32-wavex/wavex-dm32) version 1.8, by the WaveX authors and contributors. It is licensed under the **GNU GPL-3.0**, the same license as upstream. The upstream README is kept as [docs/README-wavex-upstream.md](docs/README-wavex-upstream.md), and the upstream guide is in [docs/GUIDE.md](docs/GUIDE.md). Homestead is **not** an official WaveX release and is not supported by the WaveX project.
 
-Current version: **`1.8-homestead2`** · [![Ko-fi](https://img.shields.io/badge/Ko--fi-Support%20this%20project-FF5E5B?logo=ko-fi&logoColor=white)](https://ko-fi.com/zorro1978)
+Current version: **`1.8-homestead3`** · [![Ko-fi](https://img.shields.io/badge/Ko--fi-Support%20this%20project-FF5E5B?logo=ko-fi&logoColor=white)](https://ko-fi.com/zorro1978)
 
 ![Homestead feature screens](screenshots/field-ui-features.png)
+
+## What's new in 1.8-homestead3
+
+Eight new field and farm tools have been added to **Menu → Farm Tools**, along with faster menu navigation (**Farm Tools** now sits right under **Zone** in the main menu, **Back** returns to the Farm Tools list, and live screens no longer flicker).
+
+- **Fleet Move:** Sends an encrypted move command on your current DMR channel so every radio that hears it switches to your backup channel together (for example, VHF1 to UHF1). The sender waits 5 seconds, shows which radios acknowledged, and then switches itself. **How to open:** **Menu → Farm Tools → Fleet Move** (or assign Fleet Move to a side key).
+- **RFI / Jam Watch with one-tap hop:** Samples the idle noise floor on your DMR channel and raises an **RF JAM / RFI!** alert if strong interference sits on the channel for 8 seconds with no valid DMR sync—handy when grain dryers, VFDs, or fence chargers swamp a channel. Press **#** to hop to the next channel in your band cycle. **How to open:** **Menu → Farm Tools → RFI Watch** (OK toggles on/off, Up/Down adjusts threshold, **#** hops).
+- **Speed Watch and session max log:** Watches your GPS speed against a limit you pick (10 to 45 mph). If a radio stays over the limit for 10 seconds, it beeps locally, logs the session top speed with time and grid square, and sends one short alert to the designated parent radio. **How to open:** **Menu → Farm Tools → Speed Watch**.
+- **Range HOT / COLD with firing-fan alarm:** Marks a shooting range **HOT** across the fleet with a red banner and tracks which radios have pressed **OK** to acknowledge. You set the firing direction, distance (0.25 to 2.0 mi), and fan width (±15°, ±30°, or ±45°); any team radio whose GPS enters that fan triggers an **IN FIRING FAN!** alarm on both the walker's radio and the shooter's radio until you call **COLD**. **How to open:** **Menu → Farm Tools → Range HOT/COLD** (or assign Range HOT/COLD to a side key).
+- **EMCON (Go Dark):** Turns off everything the radio would transmit or light up on its own—auto-replies, ACKs, GPS pings, beacons, echo, roger beeps, LEDs, and tones—so the radio only listens until you turn it back off. Manual PTT and Distress still work, and the setting resets on reboot. **How to open:** **Menu → Farm Tools → EMCON (Go Dark)** (or assign EMCON to a side key).
+- **GPS-time synced channel rotation:** Steps all team radios through your four farm channels together on a shared schedule (every 5, 10, 15, or 30 minutes) calculated from GPS UTC time and your AES-256 key, with no move command transmitted over the air. It waits if a call is in progress, and Fleet Move or a Jam Hop automatically turns rotation off so nobody gets left behind. **How to open:** **Menu → Farm Tools → Ch Rotation**.
+- **Duress code (covert distress):** Lets a radio send a silent, encrypted distress alert with GPS without showing an alarm on the sender's screen. You can trigger it either by holding **1** on the Status Ping screen (which looks like a normal **COPY** to anyone watching) or by entering a separate 4-digit Duress PIN on the lock screen; the rest of the fleet gets a red **DURESS** banner marked **COVERT - DO NOT ACK**. **How to open:** **Menu → Farm Tools → Duress PIN** to set or clear the 4-digit PIN, or hold **1** inside **Menu → Farm Tools → Status Ping**.
+- **3-bearing DF Fix:** Helps track down a signal on your channel by combining two or three compass bearings taken from different GPS spots. Type a bearing or use your walking GPS heading, toggle ***** for body-shield null mode (+180°), and the radio solves the likely transmitter distance, bearing, and accuracy in metres—press **#** to save the fix as a waypoint. **How to open:** **Menu → Farm Tools → DF Fix (3-Brg)**.
 
 ## What's new in 1.8-homestead2
 
@@ -56,7 +69,7 @@ Takes about 10 minutes. You can't break the radio doing this. The part that lets
 - Baofeng's own firmware file for the DM-32 (a file ending in `.bin`). The installer pulls the digital voice part out of it, because we're not allowed to include that part ourselves.
 
 **Step 1: Download two files**
-From the [Releases page](https://github.com/zorro1978/DM-32UV-Homestead/releases/latest), download `dm32uv-homestead-v1.8-homestead2-installer.html` and `dm32-backup.html`. Save both somewhere easy to find, like your Desktop.
+From the [Releases page](https://github.com/zorro1978/DM-32UV-Homestead/releases/latest), download `dm32uv-homestead-v1.8-homestead3-installer.html` and `dm32-backup.html`. Save both somewhere easy to find, like your Desktop.
 
 **Step 2: Back up your radio (don't skip this)**
 1. Turn the radio on normally and plug in the cable.
@@ -74,8 +87,8 @@ If Baofeng CPS or CHIRP is open, close it. Only one program can use the cable at
 4. When the **green light** comes on, let go. The screen stays dark, and that's normal.
 
 **Step 5: Install**
-1. Double-click `dm32uv-homestead-v1.8-homestead2-installer.html` so it opens in Chrome or Edge.
-2. Under **1. Choose what to install**, keep **WaveX 1.8-homestead2** picked, then choose your Baofeng `.bin` file.
+1. Double-click `dm32uv-homestead-v1.8-homestead3-installer.html` so it opens in Chrome or Edge.
+2. Under **1. Choose what to install**, keep **WaveX 1.8-homestead3** picked, then choose your Baofeng `.bin` file.
 3. Tick the box that says you have a backup. Also tick the red box that says you understand this is beta software.
 4. Click **Connect and install**, then pick your cable from the list.
 5. Wait 1 to 2 minutes. **Don't unplug anything or turn off the radio** until it says it's done.
@@ -95,7 +108,7 @@ Turn the radio off, then back on. That's it. Your channels, contacts and keys ar
 ```sh
 sh tools/build-csky-toolchain.sh          # C-SKY GCC, installs to ~/tc
 make                                      # -> build/wavex-dm32.bin (no codec)
-python3 tools/make_flasher.py 1.8-homestead2   # -> build/wavex-dm32-installer.html
+python3 tools/make_flasher.py 1.8-homestead3   # -> build/wavex-dm32-installer.html
 make sim                                  # desktop simulator
 make test                                 # upstream WaveX tests on the PC
 ```

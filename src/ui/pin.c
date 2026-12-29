@@ -6,6 +6,8 @@
 #include "mini.h"
 #include "preferences.h"
 #include "settings.h"
+#include "farm.h"
+#include "radio.h"
 
 static struct {
 	int phase, count;
@@ -53,6 +55,7 @@ ui_pin_result_t pin_key(int k)
 		pin.phase = 0; return PIN_SAVED;
 	}
 	if (!memcmp(&saved.x[201], pin.attempt, 4)) { return PIN_UNLOCKED; }
+	if (farm_duress_pin_check(pin.attempt)) { farm_duress_tx_start(radio_farm_ms()); return PIN_UNLOCKED; }
 	pin_part(); ui_toast("Wrong PIN");
 	return PIN_STAY;
 }

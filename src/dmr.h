@@ -80,9 +80,9 @@ int dmr_reply_poll(uint32_t tx_hz, int power, int allowed);	// 1 if a reply went
 int dmr_send_check(uint32_t tx_hz, int power, uint32_t dst, int alert);	// a standard radio check (0) or call alert (1)
 void dmr_text_format(int f);			// texts sent as 0 Standard (UDP 5016, UTF-16LE), 1 ETSI (UTF-16BE), 2 Motorola TMS (UDP 4007)
 int dmr_send_position(uint32_t tx_hz, int power, uint32_t gateway, uint32_t src, int32_t lat_e5, int32_t lon_e5);	// APRS over DMR (LRRP)
-int dmr_send_gps_ping(uint32_t tx_hz, int power, uint32_t dst, uint32_t src);	// 1.8-homestead: LRRP Immediate Location Request (0x05) on UDP 4001
-int dmr_gps_reply_poll(uint32_t tx_hz, int power, int allowed, int has_fix, int32_t lat_e5, int32_t lon_e5);	// 1.8-homestead: LRRP 0x07 auto-reply
-// 1.8-homestead/13: Farm Suite DMR data on UDP 4002 (WXB Beacon, WXS Status, WXL Link/Echo, WXD Distress, WXP Waypoint)
+int dmr_send_gps_ping(uint32_t tx_hz, int power, uint32_t dst, uint32_t src);	// 1.8-homestead11: LRRP Immediate Location Request (0x05) on UDP 4001
+int dmr_gps_reply_poll(uint32_t tx_hz, int power, int allowed, int has_fix, int32_t lat_e5, int32_t lon_e5);	// 1.8-homestead11: LRRP 0x07 auto-reply
+// 1.8-homestead12/13: Farm Suite DMR data on UDP 4002 (WXB Beacon, WXS Status, WXL Link/Echo, WXD Distress, WXP Waypoint)
 typedef struct {
 	char kind;			// 'B'/'b'/'P' beacon, 'S'/'A' status, 'L' link ack, 'E' echo, 'D'/'d' distress/ack, 'W'/'w' pin/ack
 	uint8_t code, has_gps;
@@ -90,7 +90,10 @@ typedef struct {
 	uint8_t spd_mph, hdg16;		// motion telemetry (hdg16 == 0xFF if none)
 	int16_t rssi;
 	int32_t lat_e5, lon_e5;		// waypoint coords for 'W'/'H'
-	uint8_t batt_pct, batt_weak;	// 1.8-homestead: remote battery telemetry (0xFF = unknown)
+	uint8_t batt_pct, batt_weak;	// 1.8-homestead14: remote battery telemetry (0xFF = unknown)
+	uint8_t max_spd_mph;		// 1.8-homestead17: remote session max speed (0xFF = unknown)
+	uint8_t extra8;			// 1.8-homestead17: seq / half_deg / duress flag
+	uint16_t extra16;		// 1.8-homestead17: bearing_deg / dist_m
 	uint32_t from, seq;
 } dmr_farm_ev_t;
 extern dmr_farm_ev_t dmr_farm_ev;
@@ -106,6 +109,12 @@ int dmr_send_echo_reply(uint32_t tx_hz, int power, uint32_t dst, uint32_t src, i
 int dmr_send_distress(uint32_t tx_hz, int power, uint32_t src, int is_ack, int has_gps, int32_t lat_e5, int32_t lon_e5);
 int dmr_send_waypoint(uint32_t tx_hz, int power, uint32_t dst, uint32_t src, uint8_t slot, int32_t lat_e5, int32_t lon_e5);
 int dmr_farm_reply_poll(uint32_t tx_hz, int power, int allowed, int has_gps, int32_t lat_e5, int32_t lon_e5);
+int dmr_channel_cc(void);
+int dmr_send_distress_ex(uint32_t tx_hz, int power, uint32_t src, int is_ack, int is_duress, int has_gps, int32_t lat_e5, int32_t lon_e5);
+int dmr_send_fleet_move(uint32_t tx_hz, int power, uint32_t src, uint8_t seq, uint8_t target_idx, int is_ack, uint32_t dst);
+int dmr_send_speed_alert(uint32_t tx_hz, int power, uint32_t dst, uint32_t src, uint8_t spd_mph, int has_gps, int32_t lat_e5, int32_t lon_e5);
+int dmr_send_range(uint32_t tx_hz, int power, uint32_t src, uint32_t dst, int is_group, uint8_t flags, uint8_t seq,
+                   uint8_t dist_idx, uint8_t half_deg, uint16_t bearing_deg, int has_gps, int32_t lat_e5, int32_t lon_e5, uint16_t dist_m);
 // the hotspot: every burst heard (kind: data type, or 0x100 | voice burst 1-6 = A-F, d its 12 / 27 bytes), and raw
 // bursts to send in direct-mode timing (type: data type with its 10 / 12 / 18 / 24 bytes, or 0x80 | voice index 0-5)
 extern void (*dmr_raw_rx)(int kind, const volatile uint8_t *d, int crc_ok, int slot);

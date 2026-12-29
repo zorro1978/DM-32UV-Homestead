@@ -18,7 +18,7 @@ void crypt_rx_pi(const volatile uint8_t *pi);	// a PI header
 void crypt_rx_burst_a(uint32_t ms);		// burst A heard at this time (the superframe count)
 int crypt_rx_frame(uint8_t bits[49], int burst, int f);	// 1 played (decrypted or clear), 0 can't: play silence
 int crypt_rx_state(void);			// 0 clear, 1 decrypting, 2 encrypted without our key
-uint32_t crypt_rx_mi(void);			// 1.8-homestead: received 32-bit MI (0 if none)
+uint32_t crypt_rx_mi(void);			// 1.8-homestead14: received 32-bit MI (0 if none)
 // transmit
 uint8_t crypt_tx_begin(uint32_t seed, uint8_t pi[10], uint32_t dst);	// 1 if a PI header goes out (pi filled)
 void crypt_tx_frame(uint8_t bits[49], int sf, int fi);	// fi 0..17 in superframe sf
@@ -27,6 +27,8 @@ void crypt_boot(void);				// 1.8-homestead9: count this boot (once)
 // for tests
 void aes_init(const uint8_t *key, int bits);
 void aes_block(const uint8_t in[16], uint8_t out[16]);
-// 1.8-homestead: AES-256/128 CTR+MAC for Farm UDP 4002 packets (WXD distress, WXP waypoint)
+// 1.8-homestead13: AES-256/128 CTR+MAC for Farm UDP 4002 packets (WXD distress, WXP waypoint)
 int crypt_farm_seal(uint32_t src, uint32_t nonce, uint8_t flags, uint8_t *payload, int len, uint8_t mac2[2]);
 int crypt_farm_open(uint32_t src, uint32_t nonce, uint8_t flags, uint8_t *payload, int len, const uint8_t mac2[2]);
+// 1.8-homestead17: AES-keyed GPS-time channel rotation slot -> 0..3 (never exposes key)
+uint8_t crypt_farm_rot_slot(uint64_t slot_num);

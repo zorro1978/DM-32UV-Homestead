@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// WaveX DM-32 (1.8-homestead): Farm Suite core state & logic
+// WaveX DM-32 (1.8-homestead14): Farm Suite core state & logic
 #include "farm.h"
+#include "contacts.h"
 #include "flash.h"
 #include "geo.h"
-#include "contacts.h"
+#include "crypt.h"
+#include "fmath.h"
 #include <string.h>
 
 const char *const farm_dir8[8] = { "N", "NE", "E", "SE", "S", "SW", "W", "NW" };
@@ -218,12 +220,13 @@ void farm_watch_alert_dismiss(void)
 // ============================================================================
 // 3. Persistent Farm Flash Store (v3 "FCV3" with v2 "FCV2" & v1 "FCOV" migration) + Coverage Map
 // ============================================================================
-#define FCOV_MAGIC_V1 0x46434F56u	// "FCOV" (field)
-#define FCOV_MAGIC_V2 0x46435632u	// "FCV2" (field)
-#define FCOV_MAGIC_V3 0x46435633u	// "FCV3" (field)
+#define FCOV_MAGIC_V1 0x46434F56u	// "FCOV" (homestead12)
+#define FCOV_MAGIC_V2 0x46435632u	// "FCV2" (homestead13)
+#define FCOV_MAGIC_V3 0x46435633u	// "FCV3" (homestead14)
+#define FCOV_MAGIC_V4 0x46435634u	// "FCV4" (homestead17)
 #define FCOV_LAZY_SAVE_N 8u
 
-static farm_store_v3_t fstore;
+static farm_store_v4_t fstore;
 static uint8_t fcov_inited, fcov_dirty_n;
 
 static uint32_t fcov_crc32(const void *data, uint32_t len)
@@ -246,7 +249,7 @@ void farm_cov_reset_cache(void)
 static void fstore_defaults(void)
 {
 	memset(&fstore, 0, sizeof fstore);
-	fstore.magic = FCOV_MAGIC_V3;
+	fstore.magic = FCOV_MAGIC_V4;
 	fstore.gf.radius_idx = 1;	// 0.5 mi default
 	fstore.gf.trigger = FARM_GF_TRIG_BOTH;
 	fstore.night_mode = FARM_NIGHT_OFF;
@@ -254,17 +257,48 @@ static void fstore_defaults(void)
 	fstore.fleet_guard_on = 1;
 	fstore.rfi_watch_on = 1;
 	fstore.homing_iv_sec = 30;
+	fstore.rfi_thresh_dbm = FARM_RFI_THRESH_DEFAULT_DBM;
+	fstore.speed_limit_mph = 0;
+	fstore.rot_period_min = 0;
+	fstore.speed_parent_id = 0u;
+	fstore.duress_pin_set = 0;
+	memset(fstore.duress_pin, 0, sizeof fstore.duress_pin);
 }
 
 void farm_cov_init(void)
 {
 	if (fcov_inited) return;
 	fcov_inited = 1;
+	farm_store_v4_t tmp4;
+	if (flash_read(FLASH_FARM_COV, &tmp4, sizeof tmp4) && tmp4.magic == FCOV_MAGIC_V4) {
+		uint32_t expect = fcov_crc32(&tmp4, (uint32_t)(sizeof tmp4 - sizeof tmp4.crc));
+		if (tmp4.crc == expect) {
+			fstore = tmp4;
+			if (fstore.gf.radius_idx >= FARM_GF_RADII_N) fstore.gf.radius_idx = 1;
+			if (fstore.gf.trigger > FARM_GF_TRIG_BOTH) fstore.gf.trigger = FARM_GF_TRIG_BOTH;
+			if (fstore.night_mode > FARM_NIGHT_AUTO) fstore.night_mode = FARM_NIGHT_OFF;
+			if (fstore.homing_iv_sec != 30 && fstore.homing_iv_sec != 60) fstore.homing_iv_sec = 30;
+			if (fstore.rfi_thresh_dbm > -60 || fstore.rfi_thresh_dbm < -125) fstore.rfi_thresh_dbm = FARM_RFI_THRESH_DEFAULT_DBM;
+			if (!fstore.speed_parent_id) fstore.speed_parent_id = 0u;
+			fcov_dirty_n = 0;
+			return;
+		}
+	}
 	farm_store_v3_t tmp3;
 	if (flash_read(FLASH_FARM_COV, &tmp3, sizeof tmp3) && tmp3.magic == FCOV_MAGIC_V3) {
 		uint32_t expect = fcov_crc32(&tmp3, (uint32_t)(sizeof tmp3 - sizeof tmp3.crc));
 		if (tmp3.crc == expect) {
-			fstore = tmp3;
+			fstore_defaults();
+			fstore.seq = tmp3.seq;
+			memcpy(fstore.b, tmp3.b, sizeof fstore.b);
+			fstore.gf = tmp3.gf;
+			memcpy(fstore.wp, tmp3.wp, sizeof fstore.wp);
+			fstore.link_anchor_id = tmp3.link_anchor_id;
+			fstore.night_mode = tmp3.night_mode;
+			fstore.batt_stepdown_on = tmp3.batt_stepdown_on;
+			fstore.fleet_guard_on = tmp3.fleet_guard_on;
+			fstore.rfi_watch_on = tmp3.rfi_watch_on;
+			fstore.homing_iv_sec = tmp3.homing_iv_sec;
 			if (fstore.gf.radius_idx >= FARM_GF_RADII_N) fstore.gf.radius_idx = 1;
 			if (fstore.gf.trigger > FARM_GF_TRIG_BOTH) fstore.gf.trigger = FARM_GF_TRIG_BOTH;
 			if (fstore.night_mode > FARM_NIGHT_AUTO) fstore.night_mode = FARM_NIGHT_OFF;
@@ -273,7 +307,7 @@ void farm_cov_init(void)
 			return;
 		}
 	}
-	// Backward-compatible migration from field v2 ("FCV2")
+	// Backward-compatible migration from homestead13 v2 ("FCV2")
 	farm_store_v2_t tmp2;
 	if (flash_read(FLASH_FARM_COV, &tmp2, sizeof tmp2) && tmp2.magic == FCOV_MAGIC_V2) {
 		uint32_t expect = fcov_crc32(&tmp2, (uint32_t)(sizeof tmp2 - sizeof tmp2.crc));
@@ -292,7 +326,7 @@ void farm_cov_init(void)
 			return;
 		}
 	}
-	// Backward-compatible migration from field v1 ("FCOV")
+	// Backward-compatible migration from homestead12 v1 ("FCOV")
 	farm_cov_store_t tmp1;
 	if (flash_read(FLASH_FARM_COV, &tmp1, sizeof tmp1) && tmp1.magic == FCOV_MAGIC_V1) {
 		uint32_t expect = fcov_crc32(&tmp1, (uint32_t)(sizeof tmp1 - sizeof tmp1.crc));
@@ -498,8 +532,7 @@ void farm_find_note_rssi(uint32_t src_id, int rssi_dbm, uint32_t now_ms)
 	find_req.rssi = (int16_t)rssi_dbm;
 	if (find_req.pulses == 0 || rssi_dbm > find_req.peak) find_req.peak = (int16_t)rssi_dbm;
 	find_req.pulses++;
-	find_req.last_ms = now_ms;
-	find_req.beep_hz = (int16_t)farm_find_beep_hz(rssi_dbm);
+	find_req.last_ms = now_ms;	find_req.beep_hz = (int16_t)farm_find_beep_hz(rssi_dbm);
 	find_req.pulse_beep = 1;
 }
 
@@ -561,6 +594,7 @@ void farm_link_start(uint32_t target_id, uint8_t seq)
 	flink.seq = seq;
 	flink.hdg16 = 0xFF;
 	flink.batt_pct = 0xFF;
+	flink.max_spd_mph = 0xFF;
 	flink.batt_weak = 0;
 }
 
@@ -568,6 +602,11 @@ void farm_link_note_batt(uint8_t batt_pct, uint8_t batt_weak)
 {
 	flink.batt_pct = batt_pct <= 100 ? batt_pct : 0xFF;
 	flink.batt_weak = (uint8_t)(batt_weak != 0);
+}
+
+void farm_link_note_max_spd(uint8_t max_spd_mph)
+{
+	flink.max_spd_mph = max_spd_mph;
 }
 
 int farm_link_on_ack(uint32_t src_id, uint8_t seq, int local_rssi, int remote_rssi, int has_gps, uint8_t spd_mph, uint8_t hdg16)
@@ -854,6 +893,7 @@ static struct {
 	uint8_t active;
 	uint8_t has_gps;
 	uint8_t encrypted;
+	uint8_t is_duress;
 	uint32_t from_id;
 	uint32_t rx_ms;
 } drx;
@@ -911,14 +951,89 @@ void farm_distress_tx_state(int *active, uint32_t *rem_ms, uint32_t *tx_count, u
 	if (acked_by) *acked_by = dtx.acked_by;
 }
 
-void farm_distress_rx_trigger(uint32_t from_id, int has_gps, int encrypted, uint32_t now_ms)
+void farm_distress_rx_trigger_ex(uint32_t from_id, int has_gps, int encrypted, int is_duress, uint32_t now_ms)
 {
-	if (!from_id) return;
 	drx.active = 1;
 	drx.from_id = from_id;
 	drx.has_gps = (uint8_t)(has_gps != 0);
 	drx.encrypted = (uint8_t)(encrypted != 0);
+	drx.is_duress = (uint8_t)(is_duress != 0);
 	drx.rx_ms = now_ms;
+}
+
+void farm_distress_rx_trigger(uint32_t from_id, int has_gps, int encrypted, uint32_t now_ms)
+{
+	farm_distress_rx_trigger_ex(from_id, has_gps, encrypted, 0, now_ms);
+}
+
+int farm_distress_rx_is_duress(void) { return drx.active && drx.is_duress; }
+
+static struct {
+	uint8_t active;
+	uint8_t burst_due;
+	uint32_t rem_ms;
+} dur_tx;
+
+void farm_duress_tx_start(uint32_t now_ms)
+{
+	(void)now_ms;
+	dur_tx.active = 1;
+	dur_tx.burst_due = 1;
+	dur_tx.rem_ms = FARM_DISTRESS_PERIOD_MS;
+}
+
+void farm_duress_tx_stop(void)
+{
+	dur_tx.active = 0;
+	dur_tx.burst_due = 0;
+	dur_tx.rem_ms = 0;
+}
+
+int farm_duress_tx_active(void) { return dur_tx.active; }
+
+int farm_duress_tx_tick(uint32_t dt_ms)
+{
+	if (!dur_tx.active) return 0;
+	if (dur_tx.burst_due) {
+		dur_tx.burst_due = 0;
+		dur_tx.rem_ms = FARM_DISTRESS_PERIOD_MS;
+		return 1;
+	}
+	if (dt_ms >= dur_tx.rem_ms) {
+		dur_tx.rem_ms = FARM_DISTRESS_PERIOD_MS;
+		return 1;
+	}
+	dur_tx.rem_ms -= dt_ms;
+	return 0;
+}
+
+int farm_duress_pin_is_set(void)
+{
+	if (!fcov_inited) farm_cov_init();
+	return fstore.duress_pin_set != 0;
+}
+
+int farm_duress_pin_check(const char attempt[4])
+{
+	if (!fcov_inited) farm_cov_init();
+	if (!fstore.duress_pin_set || !attempt) return 0;
+	return memcmp(fstore.duress_pin, attempt, 4) == 0;
+}
+
+void farm_duress_pin_set(const char pin4[4])
+{
+	if (!fcov_inited) farm_cov_init();
+	memcpy(fstore.duress_pin, pin4, 4);
+	fstore.duress_pin_set = 1;
+	fstore_save_now();
+}
+
+void farm_duress_pin_clear(void)
+{
+	if (!fcov_inited) farm_cov_init();
+	fstore.duress_pin_set = 0;
+	memset(fstore.duress_pin, 0, sizeof fstore.duress_pin);
+	fstore_save_now();
 }
 
 int farm_distress_rx_active(uint32_t *from_id, int *has_gps, int *encrypted)
@@ -999,7 +1114,6 @@ static int find_crossing(double jd0, double lat, double lon, double target_alt, 
 	}
 	return (lo + hi + 1) / 2;
 }
-
 int farm_daylight_calc(int year_full, int month, int day, int utc_h, int utc_m, int tz_off_min,
                        int32_t lat_e5, int32_t lon_e5, farm_daylight_t *out)
 {
@@ -1239,6 +1353,10 @@ const char *farm_act_kind_label(uint8_t kind)
 	case FARM_ACT_UNAUTH:   return "UNAUTH";
 	case FARM_ACT_REPLAY:   return "REPLAY";
 	case FARM_ACT_RFI:      return "RFI!";
+	case FARM_ACT_MOVE:     return "MOVE";
+	case FARM_ACT_SPEED:    return "SPEED";
+	case FARM_ACT_RANGE:    return "RANGE";
+	case FARM_ACT_DURESS:   return "DURESS!";
 	default: return "?";
 	}
 }
@@ -1429,25 +1547,32 @@ void farm_batt_unpack_byte(uint8_t b, uint8_t *pct_out, uint8_t *weak_out)
 // ============================================================================
 // 18. Strict Fleet Allowlist for LRRP/Data + Spoof/Replay Alert
 // ============================================================================
-// 1.8-homestead: the allowlist is the radio's own Private Call contacts (contacts sector), so every user gets
-// Fleet Guard just by adding their team / family radios as Private Call contacts. No built-in IDs.
-// Fallback: with no Private Call contacts saved, the ID check is skipped and only AES-256 authentication
-// (plus the IV replay check) is enforced, so a fresh radio is not locked out of its own fleet features.
 static uint32_t guard_ivs[FARM_FLEET_N][FARM_IV_HIST_N];
-static uint32_t guard_slot_id[FARM_FLEET_N];	// which source ID owns each IV history slot
 static uint8_t guard_iv_head[FARM_FLEET_N];
 static uint8_t guard_iv_cnt[FARM_FLEET_N];
-static uint8_t guard_slot_next;
 static farm_guard_t guard_st;
 
 int farm_fleet_private_count(void)
 {
-	int n = contacts_count(), k = 0;
+	int n = contacts_count(), privs = 0;
 	for (int i = 0; i < n; i++) {
 		contact_t c;
-		if (contacts_get(i, &c) && c.priv && c.id) k++;
+		if (contacts_get(i, &c) && c.priv && c.id) privs++;
 	}
-	return k;
+	return privs;
+}
+
+uint32_t farm_fleet_slot_id(int slot)
+{
+	if (slot < 0 || slot >= FARM_FLEET_N) return 0;
+	int n = contacts_count(), idx = 0;
+	for (int i = 0; i < n; i++) {
+		contact_t c;
+		if (!contacts_get(i, &c) || !c.priv || !c.id) continue;
+		if (idx == slot) return c.id;
+		idx++;
+	}
+	return 0;
 }
 
 int farm_fleet_is_member(uint32_t id)
@@ -1457,25 +1582,10 @@ int farm_fleet_is_member(uint32_t id)
 	for (int i = 0; i < n; i++) {
 		contact_t c;
 		if (!contacts_get(i, &c) || !c.priv || !c.id) continue;
+		if (c.id == id) return privs < FARM_FLEET_N ? privs : (FARM_FLEET_N - 1);
 		privs++;
-		if (c.id == id) return 1;
 	}
-	return privs == 0 ? 1 : -1;	// fallback: no Private Call contacts -> any ID, AES-256 still required
-}
-
-// IV history slot for a source ID: its own slot, a free one, or the oldest assigned (round robin)
-static int guard_iv_slot(uint32_t id)
-{
-	for (int i = 0; i < FARM_FLEET_N; i++)
-		if (guard_slot_id[i] == id) return i;
-	for (int i = 0; i < FARM_FLEET_N; i++)
-		if (!guard_slot_id[i]) { guard_slot_id[i] = id; return i; }
-	int s = guard_slot_next;
-	guard_slot_next = (uint8_t)((guard_slot_next + 1u) % FARM_FLEET_N);
-	guard_slot_id[s] = id;
-	guard_iv_head[s] = 0;
-	guard_iv_cnt[s] = 0;
-	return s;
+	return privs == 0 ? 0 : -1;
 }
 
 void farm_guard_set_on(int on)
@@ -1496,8 +1606,6 @@ void farm_guard_reset_state(void)
 {
 	memset(guard_ivs, 0, sizeof guard_ivs);
 	memset(guard_iv_head, 0, sizeof guard_iv_head);
-	memset(guard_slot_id, 0, sizeof guard_slot_id);
-	guard_slot_next = 0;
 	memset(guard_iv_cnt, 0, sizeof guard_iv_cnt);
 	memset(&guard_st, 0, sizeof guard_st);
 	if (!fcov_inited) farm_cov_init();
@@ -1507,8 +1615,8 @@ void farm_guard_reset_state(void)
 int farm_guard_check_iv(uint32_t src_id, uint32_t iv)
 {
 	if (!iv) return 0;
-	if (farm_fleet_is_member(src_id) < 0) return 0;
-	int slot = guard_iv_slot(src_id);
+	int slot = farm_fleet_is_member(src_id);
+	if (slot < 0) return 0;
 	uint8_t n = guard_iv_cnt[slot];
 	for (uint8_t i = 0; i < n; i++) {
 		if (guard_ivs[slot][i] == iv) return 0;	// REPLAY!
@@ -1607,27 +1715,64 @@ void farm_rfi_reset(void)
 	rfi_st.enabled = fstore.rfi_watch_on;
 }
 
+void farm_rfi_set_thresh(int8_t dbm)
+{
+	if (!fcov_inited) farm_cov_init();
+	if (dbm < -120) dbm = -120;
+	if (dbm > -65) dbm = -65;
+	fstore.rfi_thresh_dbm = dbm;
+	rfi_st.thresh_dbm = dbm;
+	fstore_save_now();
+}
+
+int8_t farm_rfi_get_thresh(void)
+{
+	if (!fcov_inited) farm_cov_init();
+	if (fstore.rfi_thresh_dbm > -60 || fstore.rfi_thresh_dbm < -125) fstore.rfi_thresh_dbm = FARM_RFI_THRESH_DEFAULT_DBM;
+	return fstore.rfi_thresh_dbm;
+}
+
 void farm_rfi_tick(int rssi_dbm, int valid_sync, int on_enc_farm_ch, uint32_t dt_ms, uint32_t now_ms)
 {
 	if (!fcov_inited) farm_cov_init();
 	rfi_st.enabled = fstore.rfi_watch_on;
+	rfi_st.thresh_dbm = farm_rfi_get_thresh();
+	int thresh = (int)rfi_st.thresh_dbm;
+	int clear_dbm = thresh - 3;
 	if (rssi_dbm > -150 && rssi_dbm < 0) rfi_st.cur_dbm = (int16_t)rssi_dbm;
-	if (!rfi_st.enabled || !on_enc_farm_ch || valid_sync) {
+	if (!rfi_st.enabled || !on_enc_farm_ch) {
 		rfi_st.high_ms = 0;
 		rfi_st.alert_active = 0;
+		rfi_st.dismissed = 0;
+		rfi_st.clear_ms = 0;
 		return;
 	}
-	if (rssi_dbm > FARM_RFI_THRESH_DBM) {
+	if (valid_sync) {
+		rfi_st.high_ms = 0;
+		return;
+	}
+	if (rfi_st.dismissed) {
+		if (rssi_dbm <= clear_dbm) {
+			rfi_st.clear_ms += dt_ms;
+			if (rfi_st.clear_ms >= FARM_RFI_REARM_CLEAR_MS) {
+				rfi_st.dismissed = 0;
+				rfi_st.clear_ms = 0;
+			}
+		} else {
+			rfi_st.clear_ms = 0;
+		}
+		return;
+	}
+	if (rssi_dbm > thresh) {
 		if (!rfi_st.high_ms || rssi_dbm > rfi_st.peak_dbm) rfi_st.peak_dbm = (int16_t)rssi_dbm;
 		rfi_st.high_ms += dt_ms;
-		if (rfi_st.high_ms >= FARM_RFI_HOLD_MS && !rfi_st.alert_active) {
+		if (rfi_st.high_ms > FARM_RFI_HOLD_MS && !rfi_st.alert_active) {
 			rfi_st.alert_active = 1;
 			rfi_st.alert_new = 1;
 			farm_act_add(1u, FARM_ACT_RFI, rfi_st.peak_dbm, now_ms, 0, 0, 0);
 		}
-	} else if (rssi_dbm <= FARM_RFI_CLEAR_DBM) {
+	} else if (rssi_dbm <= clear_dbm) {
 		rfi_st.high_ms = 0;
-		rfi_st.alert_active = 0;
 	}
 }
 
@@ -1651,6 +1796,8 @@ void farm_rfi_dismiss(void)
 	rfi_st.alert_active = 0;
 	rfi_st.alert_new = 0;
 	rfi_st.high_ms = 0;
+	rfi_st.dismissed = 1;
+	rfi_st.clear_ms = 0;
 }
 
 int farm_rfi_next_hop_idx(const uint32_t *ch_rx_hz, int n, int cur_idx)
@@ -1782,3 +1929,567 @@ const farm_homing_t *farm_homing_state(void)
 	if (!hom_st.iv_sec) hom_st.iv_sec = (fstore.homing_iv_sec == 60) ? 60 : 30;
 	return &hom_st;
 }
+
+// ============================================================================
+// 21. Farm Channel Table & Fleet Channel Move (WXQ)
+// ============================================================================
+const uint32_t farm_ch_hz[FARM_CH_N] = {
+	146520000u,	// Slot 0 (VHF1)
+	146550000u,	// Slot 1 (VHF2)
+	446000000u,	// Slot 2 (UHF1)
+	446050000u,	// Slot 3 (UHF2)
+};
+const char *const farm_ch_name[FARM_CH_N] = { "VHF1", "VHF2", "UHF1", "UHF2" };
+
+int farm_freq_to_idx(uint32_t rx_hz)
+{
+	for (int i = 0; i < FARM_CH_N; i++) {
+		uint32_t d = rx_hz > farm_ch_hz[i] ? rx_hz - farm_ch_hz[i] : farm_ch_hz[i] - rx_hz;
+		if (d <= 1000u) return i;
+	}
+	return -1;
+}
+
+int farm_next_hop_ch_idx(int cur_ch_idx)
+{
+	switch (cur_ch_idx) {
+	case 0: return 2;
+	case 2: return 1;
+	case 1: return 3;
+	case 3: return 0;
+	default: return 0;
+	}
+}
+
+static farm_move_t mv_st;
+static uint32_t mv_last_rx_src;
+static uint8_t mv_last_rx_seq;
+static uint8_t mv_last_rx_valid;
+
+void farm_move_start(uint8_t target_idx, uint8_t seq)
+{
+	if (target_idx >= FARM_CH_N) return;
+	memset(&mv_st, 0, sizeof mv_st);
+	mv_st.active = 1;
+	mv_st.target_idx = target_idx;
+	mv_st.seq = seq;
+	mv_st.tx_sent = 0;
+	mv_st.ack_mask = 0;
+	mv_st.elapsed_ms = 0;
+	mv_st.next_tx_ms = 0;
+}
+
+void farm_move_cancel(void)
+{
+	mv_st.active = 0;
+	mv_st.rx_pending = 0;
+}
+
+void farm_move_on_ack(uint32_t src_id, uint8_t seq, uint8_t target_idx)
+{
+	if ((!mv_st.active && !mv_st.done) || seq != mv_st.seq || target_idx != mv_st.target_idx) return;
+	int fi = farm_fleet_is_member(src_id);
+	if (fi >= 0 && fi < FARM_FLEET_N) mv_st.ack_mask |= (uint8_t)(1u << fi);
+}
+
+int farm_move_on_cmd(uint32_t src_id, uint8_t seq, uint8_t target_idx, int emcon)
+{
+	if (target_idx >= FARM_CH_N) return 0;
+	if (mv_last_rx_valid && mv_last_rx_src == src_id && mv_last_rx_seq == seq) return 0;
+	mv_last_rx_valid = 1;
+	mv_last_rx_src = src_id;
+	mv_last_rx_seq = seq;
+	mv_st.rx_pending = 1;
+	mv_st.rx_target_idx = target_idx;
+	mv_st.rx_from_id = src_id;
+	mv_st.rx_delay_ms = emcon ? 0u : FARM_MOVE_RX_DELAY_MS;
+	return 1;
+}
+
+void farm_move_tick(uint32_t dt_ms, int *tx_due, uint8_t *tx_target, uint8_t *tx_seq, int *switch_due, uint8_t *sw_target)
+{
+	if (tx_due) *tx_due = 0;
+	if (switch_due) *switch_due = 0;
+	if (mv_st.active) {
+		if (mv_st.tx_sent < FARM_MOVE_REPEATS) {
+			if (mv_st.tx_sent == 0 || dt_ms >= mv_st.next_tx_ms) {
+				mv_st.tx_sent++;
+				mv_st.next_tx_ms = FARM_MOVE_REP_MS;
+				if (tx_due) *tx_due = 1;
+				if (tx_target) *tx_target = mv_st.target_idx;
+				if (tx_seq) *tx_seq = mv_st.seq;
+			} else {
+				mv_st.next_tx_ms -= dt_ms;
+			}
+		}
+		mv_st.elapsed_ms += dt_ms;
+		if (mv_st.elapsed_ms >= FARM_MOVE_SWITCH_MS) {
+			mv_st.active = 0;
+			mv_st.done = 1;
+			if (switch_due) *switch_due = 1;
+			if (sw_target) *sw_target = mv_st.target_idx;
+		}
+	}
+	if (mv_st.rx_pending) {
+		if (dt_ms >= mv_st.rx_delay_ms) {
+			mv_st.rx_pending = 0;
+			mv_st.rx_delay_ms = 0;
+			if (switch_due) *switch_due = 1;
+			if (sw_target) *sw_target = mv_st.rx_target_idx;
+		} else {
+			mv_st.rx_delay_ms -= dt_ms;
+		}
+	}
+}
+
+const farm_move_t *farm_move_state(void) { return &mv_st; }
+
+// ============================================================================
+// 22. Speed Watch and Log
+// ============================================================================
+static farm_speed_t spd_st = { .armed = 1 };
+
+void farm_speed_set_limit(uint8_t mph)
+{
+	if (!fcov_inited) farm_cov_init();
+	fstore.speed_limit_mph = mph;
+	spd_st.limit_mph = mph;
+	spd_st.armed = 1;
+	spd_st.over_ms = 0;
+	spd_st.below_ms = 0;
+	fstore_save_now();
+}
+
+uint8_t farm_speed_get_limit(void)
+{
+	if (!fcov_inited) farm_cov_init();
+	return fstore.speed_limit_mph;
+}
+
+void farm_speed_set_parent(uint32_t id)
+{
+	if (!fcov_inited) farm_cov_init();
+	fstore.speed_parent_id = id;
+	spd_st.parent_id = fstore.speed_parent_id;
+	fstore_save_now();
+}
+
+uint32_t farm_speed_get_parent(void)
+{
+	if (!fcov_inited) farm_cov_init();
+	if (!fstore.speed_parent_id) fstore.speed_parent_id = 0u;
+	return fstore.speed_parent_id;
+}
+
+void farm_speed_reset_session(void)
+{
+	memset(&spd_st, 0, sizeof spd_st);
+	spd_st.armed = 1;
+	if (!fcov_inited) farm_cov_init();
+	spd_st.limit_mph = fstore.speed_limit_mph;
+	spd_st.parent_id = farm_speed_get_parent();
+}
+
+void farm_speed_tick(int has_gps, uint8_t spd_mph, int32_t lat_e5, int32_t lon_e5, uint8_t utc_h, uint8_t utc_m, uint32_t dt_ms)
+{
+	if (!fcov_inited) farm_cov_init();
+	spd_st.limit_mph = fstore.speed_limit_mph;
+	spd_st.parent_id = farm_speed_get_parent();
+	if (!has_gps) {
+		spd_st.cur_mph = 0;
+		spd_st.over_ms = 0;
+		return;
+	}
+	spd_st.cur_mph = spd_mph;
+	if (!spd_st.max_valid || spd_mph > spd_st.max_mph) {
+		spd_st.max_mph = spd_mph;
+		spd_st.max_valid = 1;
+		spd_st.max_lat_e5 = lat_e5;
+		spd_st.max_lon_e5 = lon_e5;
+		spd_st.max_h = utc_h;
+		spd_st.max_m = utc_m;
+	}
+	if (!spd_st.limit_mph) {
+		spd_st.over_ms = 0;
+		spd_st.below_ms = 0;
+		spd_st.armed = 1;
+		return;
+	}
+	if (spd_st.armed) {
+		if (spd_mph > spd_st.limit_mph) {
+			spd_st.over_ms += dt_ms;
+			if (spd_st.over_ms >= FARM_SPEED_HOLD_MS) {
+				spd_st.armed = 0;
+				spd_st.over_ms = 0;
+				spd_st.below_ms = 0;
+				spd_st.beep_due = 1;
+				spd_st.alert_due = 1;
+				spd_st.alert_mph = spd_mph;
+			}
+		} else {
+			spd_st.over_ms = 0;
+		}
+	} else {
+		uint8_t rearm_lim = spd_st.limit_mph > FARM_SPEED_HYST_MPH ? (uint8_t)(spd_st.limit_mph - FARM_SPEED_HYST_MPH) : 0u;
+		if (spd_mph < rearm_lim) {
+			spd_st.below_ms += dt_ms;
+			if (spd_st.below_ms >= FARM_SPEED_REARM_MS) {
+				spd_st.armed = 1;
+				spd_st.below_ms = 0;
+			}
+		} else {
+			spd_st.below_ms = 0;
+		}
+	}
+}
+
+int farm_speed_take_beep(void)
+{
+	if (!spd_st.beep_due) return 0;
+	spd_st.beep_due = 0;
+	return 1;
+}
+
+int farm_speed_take_alert(uint32_t *parent_out, uint8_t *mph_out)
+{
+	if (!spd_st.alert_due) return 0;
+	spd_st.alert_due = 0;
+	if (parent_out) *parent_out = spd_st.parent_id;
+	if (mph_out) *mph_out = spd_st.alert_mph;
+	return 1;
+}
+
+const farm_speed_t *farm_speed_state(void)
+{
+	if (!fcov_inited) farm_cov_init();
+	spd_st.limit_mph = fstore.speed_limit_mph;
+	spd_st.parent_id = farm_speed_get_parent();
+	return &spd_st;
+}
+
+// ============================================================================
+// 23. Range HOT / COLD + Firing Fan (WXR)
+// ============================================================================
+const uint16_t farm_range_dist_m[4] = { 402u, 805u, 1609u, 3219u };
+const char *const farm_range_dist_lbl[4] = { "0.25 mi", "0.5 mi", "1.0 mi", "2.0 mi" };
+const uint8_t farm_range_half_deg[3] = { 15u, 30u, 45u };
+
+static farm_range_t rng_st = { .fan_dist_idx = 1, .fan_half_deg = 30 };
+
+int farm_range_in_fan(int32_t shooter_lat, int32_t shooter_lon, uint16_t bearing_deg, uint16_t max_dist_m,
+                      uint8_t half_deg, int32_t tgt_lat, int32_t tgt_lon, uint16_t *dist_m_out)
+{
+	uint32_t d = geo_metres_e5(shooter_lat, shooter_lon, tgt_lat, tgt_lon);
+	if (dist_m_out) *dist_m_out = (uint16_t)(d > 65535u ? 65535u : d);
+	if (d > (uint32_t)max_dist_m) return 0;
+	if (d < 5u) return 1;
+	int brg = geo_bearing_e5(shooter_lat, shooter_lon, tgt_lat, tgt_lon);
+	int diff = brg - (int)(bearing_deg % 360u);
+	if (diff < 0) diff = -diff;
+	if (diff > 180) diff = 360 - diff;
+	return diff <= (int)half_deg;
+}
+
+void farm_range_set_fan(uint16_t bearing_deg, uint8_t dist_idx, uint8_t half_deg)
+{
+	rng_st.fan_bearing = (uint16_t)(bearing_deg % 360u);
+	rng_st.fan_dist_idx = dist_idx < 4 ? dist_idx : 1;
+	rng_st.fan_half_deg = (half_deg == 15 || half_deg == 30 || half_deg == 45) ? half_deg : 30;
+}
+
+void farm_range_go_hot(uint32_t my_id, uint8_t seq, int has_gps, int32_t lat_e5, int32_t lon_e5)
+{
+	uint16_t fb = rng_st.fan_bearing;
+	uint8_t fd = rng_st.fan_dist_idx;
+	uint8_t fh = rng_st.fan_half_deg;
+	memset(&rng_st, 0, sizeof rng_st);
+	rng_st.hot = 1;
+	rng_st.is_shooter = 1;
+	rng_st.seq = seq;
+	rng_st.shooter_id = my_id;
+	rng_st.fan_bearing = fb;
+	rng_st.fan_dist_idx = fd < 4 ? fd : 1;
+	rng_st.fan_half_deg = (fh == 15 || fh == 30 || fh == 45) ? fh : 30;
+	rng_st.has_gps = (uint8_t)(has_gps != 0);
+	rng_st.shooter_lat_e5 = lat_e5;
+	rng_st.shooter_lon_e5 = lon_e5;
+	rng_st.recast_ms = FARM_RANGE_RECAST_MS;
+}
+
+void farm_range_go_cold(uint8_t seq)
+{
+	rng_st.hot = 0;
+	rng_st.is_shooter = 0;
+	rng_st.in_fan = 0;
+	rng_st.intruder_active = 0;
+	rng_st.seq = seq;
+	rng_st.cold_rep_left = 1;
+	rng_st.cold_rep_ms = 1500u;
+	farm_act_add(0, FARM_ACT_RANGE, 0, 0, 0, 0, 0);
+}
+
+void farm_range_on_rx(uint32_t src_id, uint8_t seq, int is_hot, int has_gps, int32_t lat_e5, int32_t lon_e5,
+                      uint16_t bearing_deg, uint8_t dist_idx, uint8_t half_deg)
+{
+	if (is_hot) {
+		int is_new = (!rng_st.hot || rng_st.shooter_id != src_id || rng_st.seq != seq);
+		rng_st.hot = 1;
+		rng_st.is_shooter = 0;
+		rng_st.shooter_id = src_id;
+		rng_st.seq = seq;
+		rng_st.since_rx_ms = 0;
+		rng_st.fan_bearing = bearing_deg % 360u;
+		rng_st.fan_dist_idx = dist_idx < 4 ? dist_idx : 1;
+		rng_st.fan_half_deg = (half_deg == 15 || half_deg == 30 || half_deg == 45) ? half_deg : 30;
+		rng_st.has_gps = (uint8_t)(has_gps != 0);
+		rng_st.shooter_lat_e5 = lat_e5;
+		rng_st.shooter_lon_e5 = lon_e5;
+		if (is_new) {
+			rng_st.acked_local = 0;
+			rng_st.new_hot_beep = 1;
+			farm_act_add(src_id, FARM_ACT_RANGE, 0, 0, 0, 0, 0);
+		}
+	} else {
+		rng_st.hot = 0;
+		rng_st.is_shooter = 0;
+		rng_st.in_fan = 0;
+		rng_st.intruder_active = 0;
+		farm_act_add(src_id, FARM_ACT_RANGE, 0, 0, 0, 0, 0);
+	}
+}
+
+void farm_range_on_ack(uint32_t src_id)
+{
+	if (rng_st.hot && rng_st.is_shooter) {
+		int fi = farm_fleet_is_member(src_id);
+		if (fi >= 0 && fi < FARM_FLEET_N) rng_st.ack_mask |= (uint8_t)(1u << fi);
+	}
+}
+
+void farm_range_on_intruder(uint32_t src_id, uint16_t dist_m)
+{
+	if (rng_st.hot && rng_st.is_shooter) {
+		rng_st.intruder_active = 1;
+		rng_st.intruder_id = src_id;
+		rng_st.intruder_dist_m = dist_m;
+		farm_act_add(src_id, FARM_ACT_RANGE, 0, 0, 0, 0, 0);
+	}
+}
+
+void farm_range_local_ack(void) { rng_st.acked_local = 1; }
+void farm_range_dismiss_intruder(void) { rng_st.intruder_active = 0; }
+int farm_range_take_hot_beep(void) { int r = rng_st.new_hot_beep; rng_st.new_hot_beep = 0; return r; }
+
+void farm_range_tick(uint32_t dt_ms, int has_gps, int32_t my_lat_e5, int32_t my_lon_e5,
+                     int *recast_hot_due, int *recast_cold_due, int *in_fan_tx_due)
+{
+	if (recast_hot_due) *recast_hot_due = 0;
+	if (recast_cold_due) *recast_cold_due = 0;
+	if (in_fan_tx_due) *in_fan_tx_due = 0;
+	if (rng_st.cold_rep_left) {
+		if (dt_ms >= rng_st.cold_rep_ms) {
+			rng_st.cold_rep_left = 0; rng_st.cold_rep_ms = 0;
+			if (recast_cold_due) *recast_cold_due = 1;
+		} else rng_st.cold_rep_ms -= dt_ms;
+	}
+	if (!rng_st.hot) return;
+	rng_st.since_rx_ms += dt_ms;
+	if (rng_st.since_rx_ms >= FARM_RANGE_TIMEOUT_MS) {
+		rng_st.hot = 0; rng_st.is_shooter = 0; rng_st.in_fan = 0; rng_st.intruder_active = 0;
+		return;
+	}
+	if (rng_st.is_shooter) {
+		if (dt_ms >= rng_st.recast_ms) {
+			rng_st.recast_ms = FARM_RANGE_RECAST_MS;
+			if (recast_hot_due) *recast_hot_due = 1;
+		} else rng_st.recast_ms -= dt_ms;
+		return;
+	}
+	if (rng_st.fan_tx_cool_ms > dt_ms) rng_st.fan_tx_cool_ms -= dt_ms;
+	else rng_st.fan_tx_cool_ms = 0;
+	if (rng_st.fan_chk_ms > dt_ms) { rng_st.fan_chk_ms -= dt_ms; return; }
+	rng_st.fan_chk_ms = FARM_RANGE_FAN_CHK_MS;
+	if (has_gps && rng_st.has_gps) {
+		uint16_t dm = 0;
+		int inf = farm_range_in_fan(rng_st.shooter_lat_e5, rng_st.shooter_lon_e5,
+		                            rng_st.fan_bearing, farm_range_dist_m[rng_st.fan_dist_idx & 3u],
+		                            rng_st.fan_half_deg, my_lat_e5, my_lon_e5, &dm);
+		rng_st.in_fan = (uint8_t)inf;
+		rng_st.in_fan_dist_m = dm;
+		if (inf && rng_st.fan_tx_cool_ms == 0) {
+			rng_st.fan_tx_cool_ms = 15000u;
+			if (in_fan_tx_due) *in_fan_tx_due = 1;
+		}
+	} else {
+		rng_st.in_fan = 0;
+	}
+}
+
+// ---- 24. EMCON (Go Dark) — session-only, resets at power-on ----
+static uint8_t emcon_on;
+int farm_emcon_is_on(void) { return emcon_on != 0; }
+void farm_emcon_set(int on) { emcon_on = (uint8_t)(on != 0); }
+
+// ---- 25. GPS-Time Synced Channel Rotation (Feature F) ----
+static farm_rot_t rot_st;
+
+uint64_t farm_utc_epoch_s(int year_full, int month, int day, int hour, int minute, int second)
+{
+	if (year_full < 1970 || month < 1 || month > 12 || day < 1 || day > 31) return 0;
+	static const uint16_t mdays[12] = { 0, 31, 59, 90, 120, 150, 180, 211, 242, 272, 303, 334 };
+	uint32_t y = (uint32_t)(year_full - 1970);
+	uint32_t leaps = (uint32_t)(year_full - 1969) / 4u - (uint32_t)(year_full - 1901) / 100u + (uint32_t)(year_full - 1601) / 400u;
+	uint32_t days = y * 365u + leaps + mdays[month - 1] + (uint32_t)(day - 1);
+	if (month > 2 && ((year_full % 4 == 0 && year_full % 100 != 0) || year_full % 400 == 0)) days++;
+	return (uint64_t)days * 86400ull + (uint64_t)hour * 3600ull + (uint64_t)minute * 60ull + (uint64_t)second;
+}
+
+uint8_t farm_rot_get_period(void) { return rot_st.period_min; }
+
+void farm_rot_set_period(uint8_t period_min)
+{
+	if (period_min != 0 && period_min != 5 && period_min != 10 && period_min != 15 && period_min != 30) period_min = 0;
+	rot_st.period_min = period_min;
+	rot_st.deferred = 0;
+	if (fstore.rot_period_min != period_min) { fstore.rot_period_min = period_min; fstore_save_now(); }
+}
+
+const farm_rot_t *farm_rot_state(void) { return &rot_st; }
+
+int farm_rot_tick(int on_farm_ch, int cur_ch_idx, int busy, int has_utc, uint64_t utc_s, uint8_t *hop_idx_out)
+{
+	rot_st.on_farm_ch = (uint8_t)(on_farm_ch != 0);
+	rot_st.have_time = (uint8_t)(has_utc && utc_s > 1700000000ull);
+	if (!rot_st.period_min || !on_farm_ch || !rot_st.have_time) {
+		rot_st.rem_s = 0;
+		return 0;
+	}
+	uint64_t per_s = (uint64_t)rot_st.period_min * 60ull;
+	uint64_t slot = utc_s / per_s;
+	uint64_t rem = per_s - (utc_s % per_s);
+	rot_st.rem_s = (uint16_t)rem;
+	uint8_t want = crypt_farm_rot_slot(slot) & 3u;
+	rot_st.target_idx = want;
+	rot_st.last_slot = slot;
+	rot_st.slot_init = 1;
+	if ((int)want == cur_ch_idx) {
+		rot_st.deferred = 0;
+		return 0;
+	}
+	if (busy) {
+		rot_st.deferred = 1;
+		return 0;
+	}
+	rot_st.deferred = 0;
+	if (hop_idx_out) *hop_idx_out = want;
+	return 1;
+}
+
+void farm_rot_disable_external(void)
+{
+	if (rot_st.period_min) farm_rot_set_period(0);
+}
+
+// ---- 26. 3-Bearing DF Fix (Feature H) ----
+static farm_df_obs_t df_obs[FARM_DF_MAX];
+static uint8_t df_cnt;
+static uint8_t df_null;
+static int df_cur_dbm = -130, df_pk_dbm = -130;
+
+void farm_df_clear(void) { df_cnt = 0; }
+int farm_df_count(void) { return df_cnt; }
+const farm_df_obs_t *farm_df_obs(int idx) { return (idx >= 0 && idx < df_cnt) ? &df_obs[idx] : 0; }
+void farm_df_set_null_mode(int on) { df_null = (uint8_t)(on != 0); }
+int farm_df_null_mode(void) { return df_null != 0; }
+
+void farm_df_note_rssi(int rssi_dbm)
+{
+	df_cur_dbm = rssi_dbm;
+	if (rssi_dbm > df_pk_dbm) df_pk_dbm = rssi_dbm;
+}
+void farm_df_reset_peak(void) { df_pk_dbm = df_cur_dbm; }
+int farm_df_cur_rssi(void) { return df_cur_dbm; }
+int farm_df_peak_rssi(void) { return df_pk_dbm; }
+
+int farm_df_add(int32_t lat_e5, int32_t lon_e5, uint16_t raw_bearing_deg)
+{
+	uint16_t b = (uint16_t)((raw_bearing_deg + (df_null ? 180u : 0u)) % 360u);
+	int idx;
+	if (df_cnt < FARM_DF_MAX) {
+		idx = df_cnt++;
+	} else {
+		df_obs[0] = df_obs[1]; df_obs[1] = df_obs[2];
+		idx = FARM_DF_MAX - 1;
+	}
+	df_obs[idx].lat_e5 = lat_e5;
+	df_obs[idx].lon_e5 = lon_e5;
+	df_obs[idx].bearing_deg = b;
+	df_obs[idx].valid = 1;
+	return df_cnt;
+}
+
+int farm_df_solve(const farm_df_obs_t *obs, int n, farm_df_res_t *out)
+{
+	if (!obs || !out || n < 2 || n > FARM_DF_MAX) return 0;
+	memset(out, 0, sizeof *out);
+	int32_t lat0 = obs[0].lat_e5, lon0 = obs[0].lon_e5;
+	double coslat = m_cos((double)lat0 * 1e-5 * (M_PI_D / 180.0));
+	if (coslat < 0.05) coslat = 0.05;
+	const double m_per_e5 = 1.11195;
+
+	double x[FARM_DF_MAX], y[FARM_DF_MAX], ux[FARM_DF_MAX], uy[FARM_DF_MAX];
+	double a11 = 0, a12 = 0, a22 = 0, b1 = 0, b2 = 0;
+
+	for (int i = 0; i < n; i++) {
+		x[i] = (double)(obs[i].lon_e5 - lon0) * m_per_e5 * coslat;
+		y[i] = (double)(obs[i].lat_e5 - lat0) * m_per_e5;
+		double rad = (double)(obs[i].bearing_deg % 360u) * (M_PI_D / 180.0);
+		ux[i] = m_sin(rad);
+		uy[i] = m_cos(rad);
+		double nx = uy[i], ny = -ux[i];
+		double c = nx * x[i] + ny * y[i];
+		a11 += nx * nx;
+		a12 += nx * ny;
+		a22 += ny * ny;
+		b1 += nx * c;
+		b2 += ny * c;
+	}
+	double det = a11 * a22 - a12 * a12;
+	if (det < 1e-4) return 0;
+
+	double px = (a22 * b1 - a12 * b2) / det;
+	double py = (a11 * b2 - a12 * b1) / det;
+
+	double ss = 0;
+	int behind = 0;
+	for (int i = 0; i < n; i++) {
+		double dx = px - x[i], dy = py - y[i];
+		double along = dx * ux[i] + dy * uy[i];
+		if (along < 0.0) behind = 1;
+		double perp = dx * uy[i] - dy * ux[i];
+		ss += perp * perp;
+	}
+	double rms = m_sqrt(ss / (double)n);
+
+	int best_ang = 0;
+	for (int i = 0; i < n; i++) {
+		for (int j = i + 1; j < n; j++) {
+			int d = (int)obs[i].bearing_deg - (int)obs[j].bearing_deg;
+			if (d < 0) d = -d;
+			d %= 180;
+			if (d > 90) d = 180 - d;
+			if (d > best_ang) best_ang = d;
+		}
+	}
+
+	out->lat_e5 = lat0 + (int32_t)(py / m_per_e5 + (py >= 0 ? 0.5 : -0.5));
+	out->lon_e5 = lon0 + (int32_t)(px / (m_per_e5 * coslat) + (px >= 0 ? 0.5 : -0.5));
+	out->rms_m = (uint32_t)(rms > 65535.0 ? 65535.0 : (rms + 0.5));
+	out->min_angle_deg = (uint16_t)best_ang;
+	out->shallow_warn = (uint8_t)(best_ang < 20);
+	out->behind_warn = (uint8_t)behind;
+	out->valid = 1;
+	return 1;
+}
+
+const farm_range_t *farm_range_state(void) { return &rng_st; }

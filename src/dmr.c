@@ -236,10 +236,10 @@ int dmr_data_busy(void)
 }
 static uint8_t rp_b[10], rp_type; static uint32_t rp_at;		// the reply, its burst type (0x30 CSBK, 0x60 header), when asked
 static uint32_t tms_to, tms_at; static uint8_t tms_seq, tms_hi;	// a Motorola text's own acknowledgement owed (UDP 4007)
-// 1.8-homestead: on-demand LRRP GPS ping auto-reply state (5 s anti-loop / rate-limit guard)
+// 1.8-homestead11: on-demand LRRP GPS ping auto-reply state (5 s anti-loop / rate-limit guard)
 static uint32_t gps_rep_to, gps_rep_at, gps_rep_last_t;
 static uint8_t gps_rep_id[4], gps_rep_sent, gps_req_seq;
-// 1.8-homestead/13: UDP 4002 farm events (WXB, WXS, WXL link/echo, WXD distress, WXP waypoint)
+// 1.8-homestead12/13: UDP 4002 farm events (WXB, WXS, WXL link/echo, WXD distress, WXP waypoint)
 dmr_farm_ev_t dmr_farm_ev;
 static uint32_t stat_ack_to, stat_ack_at, stat_ack_last_t;
 static uint8_t stat_ack_code, stat_ack_seq, stat_ack_sent, farm_tx_seq;
@@ -250,6 +250,8 @@ static uint32_t wp_ack_to, wp_ack_at, wp_ack_last_t;
 static uint8_t wp_ack_slot, wp_ack_seq, wp_ack_sent;
 static uint32_t hom_ack_to, hom_ack_at, hom_ack_last_t;
 static uint8_t hom_ack_seq, hom_ack_sent;
+static uint32_t move_ack_to, move_ack_at, move_ack_last_t;
+static uint8_t move_ack_seq, move_ack_tgt, move_ack_sent;
 static uint8_t farm_my_spd, farm_my_hdg = 0xFF, farm_my_batt = 0xFF;
 static uint32_t farm_nonce_ctr;
 static uint8_t voice_guard_checked;
@@ -275,6 +277,7 @@ static void farm_ev_push_ex(char kind, uint32_t from, uint8_t code, uint8_t has_
 	dmr_farm_ev.rssi = dmr_diag.lvl;
 	dmr_farm_ev.batt_pct = 0xFF;
 	dmr_farm_ev.batt_weak = 0;
+	dmr_farm_ev.max_spd_mph = 0xFF; dmr_farm_ev.extra8 = 0; dmr_farm_ev.extra16 = 0;
 	dmr_farm_ev.seq++;
 }
 static void farm_ev_push(char kind, uint32_t from, uint8_t code, uint8_t has_gps)
@@ -428,7 +431,7 @@ static void data_done(void)
 	}
 	if (u && un >= 0) {
 		if (dport == 4001) {			// LRRP (UDP 4001): 0x05 request, 0x07 response, 0x0D report
-			if (un >= 2 && u[0] == 0x05) {	// 1.8-homestead/14: LRRP Immediate Location Request (Fleet Guard gated)
+			if (un >= 2 && u[0] == 0x05) {	// 1.8-homestead11/14: LRRP Immediate Location Request (Fleet Guard gated)
 				if (!dup && !data_group && dmr_my_id && data_dst == dmr_my_id && data_src && data_src != dmr_my_id) {
 					uint32_t now = board_ticks();
 					if (!farm_guard_allow_data(data_src, 0, 0, enc_farm_ch(), dmr_diag.lvl, now / TICK_MS)) return;
@@ -460,7 +463,7 @@ static void data_done(void)
 			}
 			return;
 		}
-		if (dport == 4002) {			// 1.8-homestead/13: Farm Suite DMR data (WXB, WXS, WXL, WXD, WXP)
+		if (dport == 4002) {			// 1.8-homestead12/13: Farm Suite DMR data (WXB, WXS, WXL, WXD, WXP)
 			int for_me = (!data_group && dmr_my_id && data_dst == dmr_my_id);
 			if (data_src && data_src != dmr_my_id && un >= 5 && u[0] == 'W' && u[1] == 'X') {
 				if (for_me && u[2] == 'B' && un >= 6) {
@@ -468,6 +471,24 @@ static void data_done(void)
 					if (cmd == 1 && !dup) { farm_ev_push('B', data_src, 1, 0); data_touch(); }
 					else if (cmd == 2 && !dup) { farm_ev_push('b', data_src, 2, 0); data_touch(); }
 					else if (cmd == 3) { farm_ev_push('P', data_src, 3, 0); data_touch(); }
+				} else if (for_me && u[2] == 'S' && un >= 23 && u[3] == 0x14) {	// 1.8-homestead17: AES Speed Watch alert
+					uint8_t flags = u[4];
+					uint32_t nonce = (uint32_t)u[5] << 24 | (uint32_t)u[6] << 16 | (uint32_t)u[7] << 8 | u[8];
+					uint8_t pay[12]; memcpy(pay, u + 9, 12);
+					if (!dup) {
+						int aok = crypt_farm_open(data_src, nonce, flags, pay, 12, u + 21) && (flags & 1);
+						if (farm_guard_allow_data(data_src, aok, nonce, enc_farm_ch(), dmr_diag.lvl, board_ticks() / TICK_MS)) {
+							uint8_t got_gps = 0;
+							int32_t la = 0, lo = 0;
+							if (pay[2]) {
+								la = (int32_t)((uint32_t)pay[4] << 24 | (uint32_t)pay[5] << 16 | (uint32_t)pay[6] << 8 | pay[7]);
+								lo = (int32_t)((uint32_t)pay[8] << 24 | (uint32_t)pay[9] << 16 | (uint32_t)pay[10] << 8 | pay[11]);
+								if (la >= -9000000 && la <= 9000000 && lo >= -18000000 && lo <= 18000000) { pos_add(data_src, la, lo); got_gps = 1; }
+							}
+							farm_ev_push_ex('V', data_src, pay[0], got_gps, 0, pay[1], pay[3], la, lo);
+							data_touch();
+						}
+					}
 				} else if (for_me && u[2] == 'S' && un >= 6) {
 					uint8_t code = u[3], seq = u[4], flags = u[5];
 					uint8_t got_gps = 0, spd = 0, hdg = 0xFF;
@@ -497,7 +518,7 @@ static void data_done(void)
 						farm_ev_push_ex('A', data_src, (uint8_t)(code & 0x7Fu), got_gps, 0, spd, hdg, 0, 0);
 						data_touch();
 					}
-				} else if (for_me && u[2] == 'L' && un >= 5) {	// 1.8-homestead/14: Silent Link Check (0x01/0x02 legacy, 0x11/0x12 AES-256 auth) & Echo (0x03)
+				} else if (for_me && u[2] == 'L' && un >= 5) {	// 1.8-homestead13/14: Silent Link Check (0x01/0x02 legacy, 0x11/0x12 AES-256 auth) & Echo (0x03)
 					uint8_t cmd = u[3], seq = u[4];
 					if (cmd == 1 && !dup) {
 						uint32_t now = board_ticks();
@@ -531,8 +552,9 @@ static void data_done(void)
 						uint32_t now = board_ticks();
 						uint8_t flags = u[4];
 						uint32_t nonce = (uint32_t)u[5] << 24 | (uint32_t)u[6] << 16 | (uint32_t)u[7] << 8 | u[8];
-						uint8_t pay[14]; memcpy(pay, u + 9, 14);
-						int aok = crypt_farm_open(data_src, nonce, flags, pay, 14, u + 23) && (flags & 1);
+						int plen = (un >= 26) ? 15 : 14;
+						uint8_t pay[15]; memcpy(pay, u + 9, (size_t)plen);
+						int aok = crypt_farm_open(data_src, nonce, flags, pay, plen, u + 9 + plen) && (flags & 1);
 						if (farm_guard_allow_data(data_src, aok, nonce, enc_farm_ch(), dmr_diag.lvl, now / TICK_MS)) {
 							uint8_t pseq = pay[0], pflg = pay[2], got_gps = 0;
 							int8_t rem_rssi = (int8_t)pay[1];
@@ -545,6 +567,7 @@ static void data_done(void)
 							if (pflg & 4) farm_batt_unpack_byte(pay[13], &bp, &bw);
 							farm_ev_push_ex('L', data_src, pseq, got_gps, rem_rssi, pay[11], pay[12], 0, 0);
 							dmr_farm_ev.batt_pct = bp; dmr_farm_ev.batt_weak = bw;
+							if (plen >= 15 && (pflg & 8)) dmr_farm_ev.max_spd_mph = pay[14];
 							data_touch();
 						}
 					} else if (cmd == 2 && !dup && un >= 7) {
@@ -569,7 +592,7 @@ static void data_done(void)
 						farm_ev_push_ex('E', data_src, seq, 0, (int8_t)u[5], 0, 0xFF, 0, 0);
 						data_touch();
 					}
-				} else if ((data_group || for_me) && u[2] == 'D' && un >= 22) {	// 1.8-homestead: Encrypted Distress Burst / ACK
+				} else if ((data_group || for_me) && u[2] == 'D' && un >= 22) {	// 1.8-homestead13: Encrypted Distress Burst / ACK
 					uint8_t flags = u[3];
 					uint32_t nonce = (uint32_t)u[4] << 24 | (uint32_t)u[5] << 16 | (uint32_t)u[6] << 8 | u[7];
 					uint8_t pay[12];
@@ -587,10 +610,11 @@ static void data_done(void)
 							}
 						}
 						farm_ev_push_ex((flags & 2) ? 'd' : 'D', data_src, seq, got_gps, (int8_t)(flags & 1), pay[10], pay[11], 0, 0);
+						dmr_farm_ev.extra8 = (uint8_t)((flags & 4) ? 1 : 0);
 						data_touch();
 						} else if (!aok) { farm_guard_allow_data(data_src, 0, nonce, enc_farm_ch(), dmr_diag.lvl, board_ticks() / TICK_MS); }
 					}
-				} else if (for_me && u[2] == 'P' && un >= 20) {	// 1.8-homestead: Encrypted Waypoint Share ("Send Pin")
+				} else if (for_me && u[2] == 'P' && un >= 20) {	// 1.8-homestead13: Encrypted Waypoint Share ("Send Pin")
 					uint8_t flags = u[3];
 					uint32_t nonce = (uint32_t)u[4] << 24 | (uint32_t)u[5] << 16 | (uint32_t)u[6] << 8 | u[7];
 					uint8_t pay[10];
@@ -619,7 +643,7 @@ static void data_done(void)
 						}
 						} else if (!aok) { farm_guard_allow_data(data_src, 0, nonce, enc_farm_ch(), dmr_diag.lvl, board_ticks() / TICK_MS); }
 					}
-				} else if (for_me && u[2] == 'H' && un >= 14) {	// 1.8-homestead: Authenticated Live Homing GPS Ping/Reply
+				} else if (for_me && u[2] == 'H' && un >= 14) {	// 1.8-homestead14: Authenticated Live Homing GPS Ping/Reply
 					uint8_t flags = u[3];
 					uint32_t nonce = (uint32_t)u[4] << 24 | (uint32_t)u[5] << 16 | (uint32_t)u[6] << 8 | u[7];
 					uint32_t now = board_ticks();
@@ -646,6 +670,61 @@ static void data_done(void)
 								}
 							}
 							farm_ev_push_ex('H', data_src, pay[0], got_gps, 0, pay[10], pay[11], la, lo);
+							data_touch();
+						}
+					}
+				} else if ((data_group || for_me) && u[2] == 'Q' && un >= 14) {	// 1.8-homestead17: Fleet Channel Move (WXQ)
+					uint8_t flags = u[3];
+					uint32_t nonce = (uint32_t)u[4] << 24 | (uint32_t)u[5] << 16 | (uint32_t)u[6] << 8 | u[7];
+					uint8_t pay[4]; memcpy(pay, u + 8, 4);
+					if (!dup) {
+						int aok = crypt_farm_open(data_src, nonce, flags, pay, 4, u + 12) && (flags & 1);
+						if (farm_guard_allow_data(data_src, aok, nonce, enc_farm_ch(), dmr_diag.lvl, board_ticks() / TICK_MS)) {
+							uint8_t seq = pay[0], tgt = pay[1];
+							if (tgt < FARM_CH_N) {
+								if (flags & 2) {
+									farm_ev_push_ex('q', data_src, tgt, 0, 0, 0, 0xFF, 0, 0);
+									dmr_farm_ev.extra8 = seq;
+								} else {
+									farm_ev_push_ex('Q', data_src, tgt, 0, 0, 0, 0xFF, 0, 0);
+									dmr_farm_ev.extra8 = seq;
+									uint32_t now = board_ticks();
+									if (!farm_emcon_is_on() && !move_ack_to && (!move_ack_sent || now - move_ack_last_t >= 2000u * TICK_MS)) {
+										move_ack_to = data_src; move_ack_at = now;
+										move_ack_seq = seq; move_ack_tgt = tgt;
+									}
+								}
+								data_touch();
+							}
+						}
+					}
+				} else if ((data_group || for_me) && u[2] == 'R' && un >= 26) {	// 1.8-homestead17: Range HOT/COLD + Firing Fan (WXR)
+					uint8_t flags = u[3];
+					uint32_t nonce = (uint32_t)u[4] << 24 | (uint32_t)u[5] << 16 | (uint32_t)u[6] << 8 | u[7];
+					uint8_t pay[16]; memcpy(pay, u + 8, 16);
+					if (!dup) {
+						int aok = crypt_farm_open(data_src, nonce, flags, pay, 16, u + 24) && (flags & 1);
+						if (farm_guard_allow_data(data_src, aok, nonce, enc_farm_ch(), dmr_diag.lvl, board_ticks() / TICK_MS)) {
+							uint8_t seq = pay[0], dist_idx = pay[1], half_deg = pay[2], has_gps = pay[3];
+							uint16_t brg = (uint16_t)((uint16_t)pay[4] << 8 | pay[5]);
+							int32_t la = (int32_t)((uint32_t)pay[6] << 24 | (uint32_t)pay[7] << 16 | (uint32_t)pay[8] << 8 | pay[9]);
+							int32_t lo = (int32_t)((uint32_t)pay[10] << 24 | (uint32_t)pay[11] << 16 | (uint32_t)pay[12] << 8 | pay[13]);
+							uint16_t dist_m = (uint16_t)((uint16_t)pay[14] << 8 | pay[15]);
+							if (flags & 8) {
+								farm_ev_push_ex('F', data_src, seq, 0, 0, 0, 0xFF, la, lo);
+								dmr_farm_ev.extra16 = dist_m;
+							} else if (flags & 2) {
+								farm_ev_push_ex('r', data_src, seq, 0, 0, 0, 0xFF, 0, 0);
+							} else {
+								uint8_t got_gps = 0;
+								if (has_gps && la >= -9000000 && la <= 9000000 && lo >= -18000000 && lo <= 18000000) {
+									pos_add(data_src, la, lo);
+									got_gps = 1;
+								}
+								farm_ev_push_ex('R', data_src, (uint8_t)((flags & 4) ? 1 : 0), got_gps, (int8_t)dist_idx, 0, 0xFF, la, lo);
+								dmr_farm_ev.extra8 = half_deg;
+								dmr_farm_ev.extra16 = brg;
+							}
 							data_touch();
 						}
 					}
@@ -997,8 +1076,7 @@ static void tx_tick(void)
 			if (t == 2) raw_voice = 0;
 			if (t == 1 || t == 2) lc_to_txram(0);
 			else for (int k = 0; k < rq[i].len; k++) TXRAM[k] = rq[i].d[k];
-			C7(0x418) = (uint32_t)t << 4;
-		}
+			C7(0x418) = (uint32_t)t << 4;		}
 		C7(0x408) = 0x80;
 		WX_SYNC(); rq_t++;
 		dmr_stats.tx_bursts++;
@@ -1304,6 +1382,7 @@ static int send_reply(uint32_t tx_hz, int power, const uint8_t *b10, uint8_t typ
 }
 int dmr_reply_poll(uint32_t tx_hz, int power, int allowed)
 {
+	if (farm_emcon_is_on()) { rp_type = 0; tms_to = 0; return 0; }
 	uint32_t now = board_ticks();
 	if (!rp_type && tms_to) {		// a Motorola text's acknowledgement: 00 03 BF 00 and its sequence number
 		if (!allowed || now - tms_at > 5000u * TICK_MS) { tms_to = 0; return 0; }
@@ -1398,7 +1477,7 @@ int dmr_send_position(uint32_t tx_hz, int power, uint32_t gateway, uint32_t src,
 	memcpy(doc + m, tok, (size_t)n); m += n;
 	return send_udp(tx_hz, power, gateway, 0, src, 4001, doc, m);
 }
-// 1.8-homestead: standard Motorola LRRP Immediate Location Request (PDU 0x05) on UDP 4001, 16-CSBK preamble for DW/saver wake
+// 1.8-homestead11: standard Motorola LRRP Immediate Location Request (PDU 0x05) on UDP 4001, 16-CSBK preamble for DW/saver wake
 int dmr_send_gps_ping(uint32_t tx_hz, int power, uint32_t dst, uint32_t src)
 {
 	if (!dst || !src) return 0;
@@ -1410,9 +1489,10 @@ int dmr_send_gps_ping(uint32_t tx_hz, int power, uint32_t dst, uint32_t src)
 	memcpy(doc + m, tok, (size_t)n); m += n;
 	return send_udp_pre(tx_hz, power, dst, 0, src, 4001, doc, m, 16);
 }
-// 1.8-homestead: auto-reply to an LRRP Immediate Location Request with PDU 0x07 (0x51 fix, or 0x37 0x06 no-fix)
+// 1.8-homestead11: auto-reply to an LRRP Immediate Location Request with PDU 0x07 (0x51 fix, or 0x37 0x06 no-fix)
 int dmr_gps_reply_poll(uint32_t tx_hz, int power, int allowed, int has_fix, int32_t lat_e5, int32_t lon_e5)
 {
+	if (farm_emcon_is_on()) { gps_rep_to = 0; return 0; }
 	if (!gps_rep_to) return 0;
 	uint32_t now = board_ticks();
 	if (!allowed || !dmr_my_id || now - gps_rep_at > 3000u * TICK_MS) { gps_rep_to = 0; return 0; }
@@ -1434,7 +1514,7 @@ int dmr_gps_reply_poll(uint32_t tx_hz, int power, int allowed, int has_fix, int3
 	if (ok) { gps_rep_last_t = now; gps_rep_sent = 1; }
 	return ok;
 }
-// 1.8-homestead: Find-Radio Beacon (WXB) & Silent Status Ping (WXS) on UDP 4002
+// 1.8-homestead12: Find-Radio Beacon (WXB) & Silent Status Ping (WXS) on UDP 4002
 int dmr_send_find_beacon(uint32_t tx_hz, int power, uint32_t dst, uint32_t src, uint8_t cmd)
 {
 	if (!dst || !src || cmd < 1 || cmd > 3) return 0;
@@ -1496,10 +1576,15 @@ int dmr_send_echo_reply(uint32_t tx_hz, int power, uint32_t dst, uint32_t src, i
 }
 int dmr_send_distress(uint32_t tx_hz, int power, uint32_t src, int is_ack, int has_gps, int32_t lat_e5, int32_t lon_e5)
 {
+	return dmr_send_distress_ex(tx_hz, power, src, is_ack, 0, has_gps, lat_e5, lon_e5);
+}
+int dmr_send_distress_ex(uint32_t tx_hz, int power, uint32_t src, int is_ack, int is_duress, int has_gps, int32_t lat_e5, int32_t lon_e5)
+{
 	if (!src) return 0;
 	uint8_t pkt[22], pay[12], mac[2];
+	memset(pay, 0, sizeof pay);
 	uint32_t nonce = farm_next_nonce();
-	uint8_t flags = is_ack ? 2u : 0u;
+	uint8_t flags = (uint8_t)((is_ack ? 2 : 0) | (is_duress ? 4 : 0));
 	pay[0] = ++farm_tx_seq;
 	pay[1] = has_gps ? 1u : 0u;
 	uint32_t la = has_gps ? (uint32_t)lat_e5 : 0u, lo = has_gps ? (uint32_t)lon_e5 : 0u;
@@ -1530,14 +1615,80 @@ int dmr_send_waypoint(uint32_t tx_hz, int power, uint32_t dst, uint32_t src, uin
 	pkt[18] = mac[0]; pkt[19] = mac[1];
 	return send_udp_pre(tx_hz, power, dst, 0, src, 4002, pkt, 20, 16);
 }
+int dmr_channel_cc(void) { return cur_cc; }
+int dmr_send_fleet_move(uint32_t tx_hz, int power, uint32_t src, uint8_t seq, uint8_t target_idx, int is_ack, uint32_t dst)
+{
+	if (!src || target_idx >= FARM_CH_N) return 0;
+	uint8_t pkt[14], pay[4], mac[2];
+	uint32_t nonce = farm_next_nonce();
+	uint8_t flags = (uint8_t)(is_ack ? 2 : 0);
+	pay[0] = seq; pay[1] = target_idx; pay[2] = 0; pay[3] = 0;
+	if (crypt_farm_seal(src, nonce, flags, pay, 4, mac)) flags |= 1u;
+	pkt[0] = 'W'; pkt[1] = 'X'; pkt[2] = 'Q'; pkt[3] = flags;
+	pkt[4] = (uint8_t)(nonce >> 24); pkt[5] = (uint8_t)(nonce >> 16); pkt[6] = (uint8_t)(nonce >> 8); pkt[7] = (uint8_t)nonce;
+	memcpy(pkt + 8, pay, 4);
+	pkt[12] = mac[0]; pkt[13] = mac[1];
+	return send_udp_pre(tx_hz, power, is_ack ? dst : 0xFFFFFFu, is_ack ? 0 : 1, src, 4002, pkt, 14, is_ack ? 8 : 12);
+}
+int dmr_send_speed_alert(uint32_t tx_hz, int power, uint32_t dst, uint32_t src, uint8_t spd_mph, int has_gps, int32_t lat_e5, int32_t lon_e5)
+{
+	if (!dst || !src) return 0;
+	uint8_t pkt[23], pay[12], mac[2];
+	memset(pay, 0, sizeof pay);
+	uint32_t nonce = farm_next_nonce();
+	uint8_t flags = 0;
+	pay[0] = ++farm_tx_seq; pay[1] = spd_mph; pay[2] = (uint8_t)(has_gps ? 1 : 0); pay[3] = farm_my_hdg;
+	if (has_gps) {
+		uint32_t la = (uint32_t)lat_e5, lo = (uint32_t)lon_e5;
+		pay[4] = (uint8_t)(la >> 24); pay[5] = (uint8_t)(la >> 16); pay[6] = (uint8_t)(la >> 8); pay[7] = (uint8_t)la;
+		pay[8] = (uint8_t)(lo >> 24); pay[9] = (uint8_t)(lo >> 16); pay[10] = (uint8_t)(lo >> 8); pay[11] = (uint8_t)lo;
+	}
+	if (crypt_farm_seal(src, nonce, flags, pay, 12, mac)) flags |= 1u;
+	pkt[0] = 'W'; pkt[1] = 'X'; pkt[2] = 'S'; pkt[3] = 0x14; pkt[4] = flags;
+	pkt[5] = (uint8_t)(nonce >> 24); pkt[6] = (uint8_t)(nonce >> 16); pkt[7] = (uint8_t)(nonce >> 8); pkt[8] = (uint8_t)nonce;
+	memcpy(pkt + 9, pay, 12);
+	pkt[21] = mac[0]; pkt[22] = mac[1];
+	return send_udp_pre(tx_hz, power, dst, 0, src, 4002, pkt, 23, 12);
+}
+int dmr_send_range(uint32_t tx_hz, int power, uint32_t src, uint32_t dst, int is_group, uint8_t flags, uint8_t seq,
+                   uint8_t dist_idx, uint8_t half_deg, uint16_t bearing_deg, int has_gps, int32_t lat_e5, int32_t lon_e5, uint16_t dist_m)
+{
+	if (!src || (!is_group && !dst)) return 0;
+	uint8_t pkt[26], pay[16], mac[2];
+	memset(pay, 0, sizeof pay);
+	uint32_t nonce = farm_next_nonce();
+	pay[0] = seq; pay[1] = dist_idx; pay[2] = half_deg; pay[3] = (uint8_t)(has_gps ? 1 : 0);
+	pay[4] = (uint8_t)(bearing_deg >> 8); pay[5] = (uint8_t)bearing_deg;
+	if (has_gps) {
+		uint32_t la = (uint32_t)lat_e5, lo = (uint32_t)lon_e5;
+		pay[6] = (uint8_t)(la >> 24); pay[7] = (uint8_t)(la >> 16); pay[8] = (uint8_t)(la >> 8); pay[9] = (uint8_t)la;
+		pay[10] = (uint8_t)(lo >> 24); pay[11] = (uint8_t)(lo >> 16); pay[12] = (uint8_t)(lo >> 8); pay[13] = (uint8_t)lo;
+	}
+	pay[14] = (uint8_t)(dist_m >> 8); pay[15] = (uint8_t)dist_m;
+	if (crypt_farm_seal(src, nonce, flags, pay, 16, mac)) flags |= 1u;
+	pkt[0] = 'W'; pkt[1] = 'X'; pkt[2] = 'R'; pkt[3] = flags;
+	pkt[4] = (uint8_t)(nonce >> 24); pkt[5] = (uint8_t)(nonce >> 16); pkt[6] = (uint8_t)(nonce >> 8); pkt[7] = (uint8_t)nonce;
+	memcpy(pkt + 8, pay, 16);
+	pkt[24] = mac[0]; pkt[25] = mac[1];
+	return send_udp_pre(tx_hz, power, is_group ? 0xFFFFFFu : dst, is_group ? 1 : 0, src, 4002, pkt, 26, is_group ? 16 : 8);
+}
 int dmr_farm_reply_poll(uint32_t tx_hz, int power, int allowed, int has_gps, int32_t lat_e5, int32_t lon_e5)
 {
 	uint32_t now = board_ticks();
+	if (farm_emcon_is_on()) { stat_ack_to = 0; link_ack_to = 0; wp_ack_to = 0; hom_ack_to = 0; move_ack_to = 0; return 0; }
+	if (move_ack_to && (!allowed || !dmr_my_id || now - move_ack_at > 3000u * TICK_MS)) move_ack_to = 0;
 	if (stat_ack_to && (!allowed || !dmr_my_id || now - stat_ack_at > 3000u * TICK_MS)) stat_ack_to = 0;
+	if (move_ack_to && now - move_ack_at >= 180u * TICK_MS) {
+		uint32_t to = move_ack_to; uint8_t seq = move_ack_seq, tgt = move_ack_tgt;
+		move_ack_to = 0;
+		int ok = dmr_send_fleet_move(tx_hz, power, dmr_my_id, seq, tgt, 1, to);
+		if (ok) { move_ack_last_t = now; move_ack_sent = 1; }
+		return ok;
+	}
 	if (link_ack_to && (!allowed || !dmr_my_id || now - link_ack_at > 3000u * TICK_MS)) link_ack_to = 0;
 	if (wp_ack_to   && (!allowed || !dmr_my_id || now - wp_ack_at   > 3000u * TICK_MS)) wp_ack_to = 0;
 	if (hom_ack_to  && (!allowed || !dmr_my_id || now - hom_ack_at  > 3000u * TICK_MS)) hom_ack_to = 0;
-	if (!stat_ack_to && !link_ack_to && !wp_ack_to && !hom_ack_to) return 0;
+	if (!stat_ack_to && !link_ack_to && !wp_ack_to && !hom_ack_to && !move_ack_to) return 0;
 	if (txing || dmr_call.active || now - last_burst_t < 120u * TICK_MS) return 0;
 	if (link_ack_to) {
 		uint32_t to = link_ack_to; uint8_t seq = link_ack_seq, auth = link_ack_auth; int8_t rssi = link_ack_rssi;
@@ -1793,7 +1944,7 @@ void dmr_poll(void)
 		tx_watch();
 		return;
 	}
-	// 1.8-homestead: abort local Voice Replay immediately if real RF voice arrives
+	// 1.8-homestead14: abort local Voice Replay immediately if real RF voice arrives
 	if (vq_head != vq_tail && farm_replay_playing()) { farm_replay_abort(); voice_stop(); }
 	while (vq_head != vq_tail) {			// decode voice bursts: three frames each
 		if (dmr_call.filtered) { WX_SYNC(); vq_tail++; continue; }	// 1.1.3: a group not in the receive list: dropped
@@ -1828,7 +1979,7 @@ void dmr_poll(void)
 		WX_SYNC(); vq_tail++;			// (read before it is given back)
 		playing = 1;
 	}
-	// 1.8-homestead: non-disruptive idle RSSI sample on classic section A (section B uses b_watch)
+	// 1.8-homestead14: non-disruptive idle RSSI sample on classic section A (section B uses b_watch)
 	if (rf.section == 'A' && !txing && !dmr_call.active) {
 		uint32_t now_a = board_ticks();
 		if (now_a - a_rssi_t >= 100u * TICK_MS) {
@@ -1848,19 +1999,12 @@ void dmr_poll(void)
 	if (now - lv > 2000u * TICK_MS) { lv = now - 2000u * TICK_MS; last_voice_t = lv; }	// 1.1.3: never older than 2 s (the
 	if (now - lb > 2000u * TICK_MS) { lb = now - 2000u * TICK_MS; last_burst_t = lb; }	// count wraps every 51 s: read as new)
 	// 1.1.3: a call is over one second after its last voice burst (or its LC, with no voice yet), whatever else the slot
-	// carries: a repeater's idle bursts in its hang time kept the call up after a lost terminator. Decided with the
-	// interrupts off: a new call's LC landing between the stamp and the flag being read ended it at once
-	if (dmr_call.active && now - lv > 1000u * TICK_MS) { dmr_call.active = 0; crypt_rx_new(0); voice_slot = -1; }	// 1.1.2: and the slot lock: the next caller's slot may be the other one
-	// nothing usable for 390 ms after following a sender: release its timing and listen again
+	if (dmr_call.active && now - lv > 1000u * TICK_MS) { dmr_call.active = 0; crypt_rx_new(0); voice_slot = -1; }
 	if (!txing && following && now - lb > 390u * TICK_MS) rx_restart();
-	// 1.3 test5: slot ticks (the chip holds some timing) and nothing deframed for 600 ms: that timing is stale, and with
-	// it the chip takes no new caller (RadioFoundry's rx_resync, RX_IDLE_TICKS). The first tick after a restart starts
-	// the count; an empty channel gives no ticks, so no restart either
 	else if (!txing && !following && stale_armed && now - stale_t > 600u * TICK_MS) { dmr_diag.stale++; rx_restart(); }
 	irq_restore(p);
 	b_watch();
 }
-// Tools > DMR check, key 9: the set-up by hand (0 finds one again). Applied at once when on DMR and not sending
 void dmr_bset_set(int s)
 {
 	if (s < 0 || s > 4) return;
@@ -1873,7 +2017,8 @@ void dmr_bset_set(int s)
 }
 uint32_t dmr_phase_now(void) { return active ? C7(0x128) : 0; }
 
-// 1.8-homestead: Local AMBE+2 Last-Call Voice Replay (zero RF TX!)
+
+// 1.8-homestead14: Local AMBE+2 Last-Call Voice Replay (zero RF TX!)
 void dmr_replay_poll(void)
 {
 	if (!farm_replay_playing()) return;
@@ -1895,3 +2040,5 @@ void dmr_replay_poll(void)
 		voice_out(pcm);
 	}
 }
+extern uint32_t dmr_pos_last_id;
+extern dmr_ev_t dmr_ev;						// acknowledged, P a radio check, Q our check answered, G/N GPS ping reply (fix / no fix)
