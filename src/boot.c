@@ -35,13 +35,13 @@ static void note(uint32_t hz, uint32_t ms, int vol)	// one note (0 Hz: a rest), 
 		}
 		uint32_t t0 = board_ticks();
 		while (!voice_room() && board_ticks() - t0 < 100u * TICK_MS) {}
-		voice_out(buf);
+		voice_beep(buf);
 	}
 }
 static void finish(void)		// let the queue play out, then the speaker off
 {
 	static const int16_t z[160];
-	for (int i = 0; i < 6; i++) { uint32_t t0 = board_ticks(); while (!voice_room() && board_ticks() - t0 < 100u * TICK_MS) {} voice_out(z); }
+	for (int i = 0; i < 6; i++) { uint32_t t0 = board_ticks(); while (!voice_room() && board_ticks() - t0 < 100u * TICK_MS) {} voice_beep(z); }
 	delay_ms(260);
 	voice_stop();
 }
@@ -123,13 +123,13 @@ void beep_alarm_tick(uint32_t ms, int busy)
 		}
 		f[i] = (int16_t)v;
 	}
-	voice_out(f);
+	voice_beep(f);
 	alm_t = (uint16_t)(alm_t + 20);
 	if (alm_t >= 1500) { alm_t = 0; if (++alm_bursts >= ALM_BURSTS) alm_on = 0; }
 }
 // a short tone that doesn't wait to play out (beep_done blocks ~0.4 s): for use while transmitting, where the main
 // loop must keep feeding the mic encoder. The speaker goes off again with voice_idle_check
-void beep_quick(uint32_t hz, uint32_t ms) { if (farm_emcon_is_on()) return; static const int16_t z[160]; voice_init(); note(hz, ms, 70); voice_out(z); voice_out(z); }
+void beep_quick(uint32_t hz, uint32_t ms) { if (farm_emcon_is_on()) return; static const int16_t z[160]; voice_init(); note(hz, ms, 70); voice_beep(z); voice_beep(z); }
 
 void chime(void)			// a new message: two quick rising notes, twice
 {

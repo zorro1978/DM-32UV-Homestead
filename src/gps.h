@@ -54,8 +54,8 @@ extern gps_t gps;
 void gps_byte(char c);		// feed one received character
 void gps_power(int on);
 void gps_poll(void);		// read whatever the module has sent
-// #282: the UART holds only a few bytes (16 ms of them, if 16): gps_sample, called from inside the slow work too, puts
-// them in a queue (gps_rx), and gps_poll reads the queue from the main loop
+// #282: the UART holds only a few bytes (16 ms of them, if 16): gps_sample, called every 2 ms from an interrupt and from
+// inside the slow work, puts them in a queue (gps_rx), and gps_poll reads the queue from the main loop
 void gps_sample(void);
 void gps_rx(char c);
 int gps_rx_get(void);		// the next one, -1 none
@@ -67,3 +67,13 @@ void gps_tick(uint32_t ms);	// APRS+: the fix expires when the module stops send
 int gps_best(int32_t *la, int32_t *lo);	// EA7JRS: the position to keep (the average when standing still a while); 0 none
 int gps_error_m(void);			// EA7JRS: the position's likely error in metres from the HDOP (0 not known)
 int gps_good(void);		// APRS+: a fix good enough to send (3D or 2D, HDOP 5 or better when it is told)
+
+// 1.8-homestead19e: GPS Truth Check
+#define GPS_TC_JUMP 1u
+#define GPS_TC_LOSS 2u
+#define GPS_TC_TIME 4u
+#define FARM_POS_SUSPECT 0x40u	// spare position-flag bit (0x08 stays the fixed-position flag)
+int gps_check_suspect(void);
+int gps_check_enabled(void);
+void gps_check_enable(int on);
+void gps_check_power(int on);

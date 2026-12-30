@@ -69,6 +69,76 @@ int main(void)
 	// Moto Basic key 179: table seed 0xDCB9
 	crypt_set(PRIV_BASIC, 179, 0, key, 0);
 	{ uint8_t b[49] = {0}; crypt_rx_call(1); crypt_rx_frame(b, 1, 0); uint32_t v = 0; for (int i = 0; i < 16; i++) v = v << 1 | b[16 + i]; CHECK(v == 0xDCB9, "Basic key 179 = 0xDCB9"); }
+	// ---- 1.8-homestead19c: AES fade-at-start rescue ----
+	// PI header at t=1000 ms; burst k (A=0) of superframe n arrives at 1000 + 60 + 60k + 360n.
+	{
+		uint8_t key2[32]; for (int i = 0; i < 32; i++) key2[i] = (uint8_t)(0x3C ^ i * 5);
+		crypt_set(PRIV_AES256, 0, 9, key2, 1);
+		uint8_t txpi[10]; crypt_tx_begin(0x1234, txpi, 91);
+		static uint8_t air[6][6][3][49];
+		uint8_t orig[49]; for (int i = 0; i < 49; i++) orig[i] = (uint8_t)((i * 7 + 3) % 5 == 0);
+		for (int sf = 0; sf < 6; sf++) for (int vi = 0; vi < 6; vi++) for (int f = 0; f < 3; f++) {
+			memcpy(air[sf][vi][f], orig, 49); crypt_tx_frame(air[sf][vi][f], sf, vi * 3 + f);
+		}
+		#define T_PI 1000u
+		#define T_BURST(n, k) (T_PI + 60u + 60u * (uint32_t)(k) + 360u * (uint32_t)(n))
+		int bad;
+		for (int stamped = 0; stamped < 2; stamped++) {
+			crypt_rx_new(1); crypt_rx_pi(txpi); if (stamped) crypt_rx_pi_time(T_PI);
+			bad = 0;
+			for (int sf = 0; sf < 6; sf++) {
+				crypt_rx_burst_a(T_BURST(sf, 0));
+				for (int vi = 0; vi < 6; vi++) for (int f = 0; f < 3; f++) {
+					uint8_t b[49]; memcpy(b, air[sf][vi][f], 49); crypt_rx_frame(b, vi + 1, f);
+					if (memcmp(b, orig, 49)) bad++;
+				}
+			}
+			CHECK(!bad, stamped ? "fade rescue: normal call with the PI stamped, all recovered" : "fade rescue: normal call without a PI stamp (as before), all recovered");
+		}
+		for (int lost = 1; lost <= 2; lost++) {
+			crypt_rx_new(1); crypt_rx_pi(txpi); crypt_rx_pi_time(T_PI);
+			bad = 0;
+			for (int sf = lost; sf < 6; sf++) {
+				crypt_rx_burst_a(T_BURST(sf, 0));
+				for (int vi = 0; vi < 6; vi++) for (int f = 0; f < 3; f++) {
+					uint8_t b[49]; memcpy(b, air[sf][vi][f], 49); crypt_rx_frame(b, vi + 1, f);
+					if (memcmp(b, orig, 49)) bad++;
+				}
+			}
+			CHECK(!bad, lost == 1 ? "fade rescue: first burst A lost, superframes 1.. recovered" : "fade rescue: first two burst As lost, superframes 2.. recovered");
+		}
+		crypt_rx_new(1); crypt_rx_pi(txpi);
+		crypt_rx_burst_a(T_BURST(1, 0));
+		{ uint8_t b[49]; memcpy(b, air[1][0][0], 49); crypt_rx_frame(b, 1, 0); CHECK(memcmp(b, orig, 49) != 0, "without the PI stamp a lost first burst A still misaligns (the old behaviour)"); }
+		crypt_rx_new(1); crypt_rx_pi(txpi); crypt_rx_pi_time(T_PI);
+		bad = 0;
+		for (int vi = 1; vi < 6; vi++) {
+			crypt_rx_burst_v(vi + 1, T_BURST(0, vi));
+			for (int f = 0; f < 3; f++) { uint8_t b[49]; memcpy(b, air[0][vi][f], 49); if (!crypt_rx_frame(b, vi + 1, f) || memcmp(b, orig, 49)) bad++; }
+		}
+		CHECK(!bad, "fade rescue: burst A of superframe 0 lost, its B-F still decrypted");
+		bad = 0;
+		for (int sf = 1; sf < 4; sf++) {
+			crypt_rx_burst_a(T_BURST(sf, 0));
+			for (int vi = 0; vi < 6; vi++) for (int f = 0; f < 3; f++) {
+				uint8_t b[49]; memcpy(b, air[sf][vi][f], 49); crypt_rx_frame(b, vi + 1, f);
+				if (memcmp(b, orig, 49)) bad++;
+			}
+		}
+		CHECK(!bad, "fade rescue: then superframes 1.. stay in step");
+		for (int j = -25; j <= 25; j += 50) {
+			crypt_rx_new(1); crypt_rx_pi(txpi); crypt_rx_pi_time(T_PI);
+			crypt_rx_burst_a(T_BURST(2, 0) + (uint32_t)j);
+			uint8_t b[49]; memcpy(b, air[2][0][0], 49); crypt_rx_frame(b, 1, 0);
+			CHECK(!memcmp(b, orig, 49), j < 0 ? "fade rescue: 25 ms early still placed in superframe 2" : "fade rescue: 25 ms late still placed in superframe 2");
+		}
+		crypt_rx_new(1); crypt_rx_call(1);
+		crypt_rx_burst_v(3, 5000); crypt_rx_burst_a(5060);
+		{ uint8_t b[49] = { 0 }; CHECK(crypt_rx_frame(b, 1, 0) == 0 && crypt_rx_state() == 2, "late entry without a PI header: still muted, unchanged"); }
+		crypt_rx_new(1); crypt_rx_pi(txpi); crypt_rx_pi_time(T_PI);
+		crypt_rx_burst_a(T_PI + 300000u);
+		{ uint8_t b[49]; memcpy(b, air[0][0][0], 49); crypt_rx_frame(b, 1, 0); CHECK(!memcmp(b, orig, 49), "implausible PI-to-voice gap: taken as superframe 0"); }
+	}
 	printf(fails ? "%d FAILED\n" : "all passed\n", fails);
 	return fails != 0;
 }

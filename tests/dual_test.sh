@@ -23,6 +23,6 @@ check "DMR in use, quiet: B (FM) looked at and heard (bug 25)" "$(runc "t:100 vf
 check "  a DMR call on side A: B left alone"        "$(run "t:100 vfo:145500000 vfomode:1 $DUAL t:2000 st:0,$B,-60 t:1500 rvab")" "1 VFO 145500000 1 sq4 / GMRS 1 $B 0 t0|"
 check "B on DMR: a call there, B's DMR decoder on it" "$(run "t:100 vfo:145500000 tap:* t:100 vfo:438000000 set:0,1 tap:* t:100 $DUAL st:0,438000000,-60 t:1500 rfhz")" "438000000 1 0|"
 check "B on DMR: a carrier, no call: side A after 1.5 s" "$(last "$(runc "t:100 vfo:145500000 tap:* t:100 vfo:438000000 set:0,1 tap:* t:100 $DUAL st:0,438000000,-60 t:1000 rvab t:1000 rvab")")" "1 VFO 145500000 0 sq4 / VFO 438000000 1 t0|"
-check "SSTV left: the channel it was on (bug 29)"   "$(run "t:100 zone:0 open:243 t:100 back t:100 rvab")" "0 2M CALL 146520000 0 sq4 / GMRS 1 $B 0 t0|"
+check "SSTV left: the channel it was on (bug 29)"   "$(run "t:100 zone:0 open:241 t:100 back t:100 rvab")" "0 2M CALL 146520000 0 sq4 / GMRS 1 $B 0 t0|"
 [ $fails -eq 0 ] && echo "dual_test: all passed" || echo "dual_test: $fails failed"
 exit $fails

@@ -31,7 +31,8 @@ typedef struct {
 void radio_init(void);			// the codeplug read, the receiver on the last channel
 int radio_dmr_cc_mode(int set);	// 1.3: which DMR color codes are received (0 by radio type, 1 the channel's, 2 every one); < 0 reads
 int radio_dmr_bset(int set);	// 1.3: the newer RF section's DMR receive set-up (0 finds one, 1..4 that one); < 0 reads
-void radio_tick(uint32_t ms);		// the squelch, scan, dual watch, scope sampling
+void radio_tick(uint32_t ms);
+void radio_stuck_key(void);		// 1.8-homestead19d: any key press: cancels a pending stuck-PTT warning / unkey		// the squelch, scan, dual watch, scope sampling
 int radio_changed(void);		// something on the home card changed since the last call
 
 // Zones: 0 is WaveX's own list; the rest come from the radio's codeplug
@@ -131,6 +132,9 @@ int radio_farm_band_hop(char *out_name, int out_sz);
 int radio_farm_cur_ch_idx(void);
 int radio_farm_switch_freq(uint32_t rx_hz, char *out_name, int out_sz);
 int radio_farm_start_move(uint8_t target_idx);
+int radio_farm_start_godark(int go_light, int silent);
+int radio_farm_start_rekey(uint8_t target_mask, uint8_t new_slot, uint8_t new_kid);
+int radio_farm_abort_rekey(void);
 int radio_farm_move_next(void);
 int radio_send_range_hot(void);
 int radio_send_range_cold(void);
@@ -334,3 +338,9 @@ int radio_peek(uint32_t hz);		// a quick reading of another frequency and back (
 void radio_wake(void);				// a key was pressed: no nap now
 int radio_dstar_dev(int step);		// 1.8 (#175): the D-STAR transmit deviation, Hz; step >= 0 goes to the next (kept)
 
+// 1.8-homestead19: Smart Relay beacon, Rally Recall, Stun/Wipe/Untrust, Local Panic Wipe
+int radio_farm_send_nbr_beacon(void);
+int radio_farm_start_rally(uint8_t wp_idx, uint8_t countdown_min);
+int radio_farm_rally_stand_down(void);
+int radio_farm_send_sec_cmd(uint32_t target_id, uint8_t action);
+void radio_farm_panic_wipe(void);

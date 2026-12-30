@@ -8,11 +8,71 @@
 
 > **Built on WaveX.** This project is derived from [uv32-wavex/wavex-dm32](https://github.com/uv32-wavex/wavex-dm32) version 1.8, by the WaveX authors and contributors. It is licensed under the **GNU GPL-3.0**, the same license as upstream. The upstream README is kept as [docs/README-wavex-upstream.md](docs/README-wavex-upstream.md), and the upstream guide is in [docs/GUIDE.md](docs/GUIDE.md). Homestead is **not** an official WaveX release and is not supported by the WaveX project.
 
-Current version: **`1.8-homestead3`** · [![Ko-fi](https://img.shields.io/badge/Ko--fi-Support%20this%20project-FF5E5B?logo=ko-fi&logoColor=white)](https://ko-fi.com/zorro1978)
+Current version: **`1.8-homestead4`** · [![Ko-fi](https://img.shields.io/badge/Ko--fi-Support%20this%20project-FF5E5B?logo=ko-fi&logoColor=white)](https://ko-fi.com/zorro1978)
 
 ![Homestead feature screens](screenshots/field-ui-features.png)
 
-## What's new in 1.8-homestead3
+## v4 updates (1.8-homestead4)
+
+> ### Mesh networking on a stock DM-32UV — no add-on hardware
+>
+> **The radios themselves relay for each other, Meshtastic-style, over encrypted DMR.** A farm message, and a voice call through one relay radio, can reach a radio that is out of range of the sender by hopping through the rest of the fleet. No extra mesh board, no LoRa radio.
+>
+> This is **not Meshtastic**. It does not talk to Meshtastic or LoRa nodes. It is like Meshtastic, but on the DM-32UV you already own.
+
+![Mesh networking on a stock DM-32UV — no add-on hardware](docs/img/homestead4/mesh-hero.png)
+
+[Watch the message hop (simulator diagram)](docs/video/homestead4-mesh-hop.mp4)
+
+The picture is a diagram of one relay hop. The radio screens in it are from the desktop firmware simulator running 1.8-homestead4, with demo radio IDs.
+
+- **Farm Mesh:** Other radios in the fleet pass along encrypted farm data they hear, so a distress, fleet move, waypoint, rally, rekey or similar farm message can get to a radio the sender cannot reach directly. Each radio remembers messages it has already handled, so the same message is not passed around forever. You set a hop limit from 1 to 4 (default 3). A hop limit of 3 lets the message be relayed up to 3 times after the original send. Mesh is **Off** until you turn it on. It relays the encrypted farm data messages, not ordinary DMR text messages and not voice. While EMCON is on, a radio only relays Distress and Duress. **How to open:** **Menu → Farm Tools → Mesh** (OK turns it on or off, Up/Down sets the hop limit).
+- **Voice Relay:** One radio you choose records an encrypted DMR call on a farm channel, up to 8 seconds, and sends it again after the call ends, re-encrypted with AES. Calls that were already relayed are not relayed again, so voice gets one relay hop, not a chain. Only encrypted calls from your fleet are relayed. The screen says to enable it on 1 relay radio only. Voice Relay is **Off** until you turn it on. **How to open:** **Menu → Farm Tools → Voice Relay**.
+- **Smart Relay Pick / Reach:** Shows each fleet radio as heard directly, heard through another radio, or not reachable, using neighbor beacons. When a directed farm message needs a relay, the radio picks one, preferring a parked relay or a base relay, and skipping a candidate under 20% battery. If no receipt comes back, it tries again, up to 3 tries. **How to open:** **Menu → Farm Tools → Reach / Relay** (OK sends a beacon).
+- **Parked Relay and Base Relay:** A radio left sitting still can become a relay for the fleet. Parked Relay can ask first (10 seconds, then it accepts), switch on by itself, or be turned on by hand, and it drops out if the radio starts moving. Base Relay is the permanent version for a radio left at the house or shop. On Base Relay, key **1** turns on a VHF ↔ UHF bridge, so farm data heard on one band is sent again on the other, and a Voice Relay call can be sent out on the opposite band. Key **2** turns on a watch for the NOAA 1050 Hz alert tone. A parked or base relay can pass mesh data along even if Farm Mesh is switched off on that radio. **How to open:** **Menu → Farm Tools → Parked Relay** (Up/Down picks the mode, including BASE).
+
+![Homestead v4 feature screens](screenshots/homestead4-features.png)
+
+All screenshots and clips in this section are from the desktop firmware simulator running 1.8-homestead4, not on-air camera footage. Radio IDs shown are demo IDs.
+
+### Fleet security
+
+- **Fleet Go Dark:** Sends an encrypted command that puts the fleet into EMCON, or brings it back. **OK** sends Go Dark, **\*** sends a silent Go Dark that asks for no acknowledgements, and **#** sends Go Light. The screen shows which radios confirmed. Up/Down can set a daily dark window by the hour. **How to open:** **Menu → Farm Tools → Fleet Go Dark**.
+- **Key Rotation and OTA Rekey:** Keeps a small keyring and can hand the fleet a new AES key over the air. The new key is committed only after every targeted radio acknowledges, and **#** aborts safely before that commit. After a switch, the previous key is still accepted for 24 hours. Optional rotation can be every 7, 14, 30 or 90 days, and is Off by default. Keys are never shown on the screen, only a short fingerprint. **How to open:** **Menu → Farm Tools → Rekey**.
+- **Lost-Radio Stun / Wipe:** The commander radio can stun a lost radio (PIN lock, transmit disabled), wipe its keys and farm secrets, or mark it untrusted or trusted again. A wipe clears the AES keys, waypoints, geofence, duress PIN and farm logs. It leaves the channels and the firmware in place. Only the radio you mark as commander can send these commands, and each radio only accepts them from the Private Call contact you choose as commander. Until a commander is chosen, remote commands are refused. Hold **#** for 3 seconds on this screen for a local panic zeroize. **The default Stun PIN is 1234. Change it** with key **1** before you rely on it. **How to open:** **Menu → Farm Tools → Stun / Wipe**. Key **2** marks this radio as the commander. Key **3** picks which contact is the commander.
+
+### Reliability fixes
+
+- **GPS stays read while the radio is busy:** Follow-up to upstream WaveX PR #287, so GPS data is read on the 2 ms timer.
+- **Digital voice audio:** Upstream WaveX PR #294: digital voice playback level, a limiter, and repair of damaged DMR frames.
+- **Dual watch zone name:** Upstream WaveX PR #310: the lower Home card shows the zone of the channel it is actually on.
+- **Simplex reply clip:** On a direct (simplex) call, the receive timing is released as the last burst goes out, so the start of the reply is less likely to be cut off.
+- **AES fade at the start of a call:** If the first voice bursts are lost in a fade, later encrypted audio can still decrypt instead of staying garbled.
+- **Stuck-PTT detector:** If the radio has been transmitting with no speech for about 10 seconds, it shows **PTT STUCK?** and unkeys about 3 seconds later unless speech or a key press comes. On by default. Turn it off with key **7** on the Parked Relay screen.
+- **Transmit fixes for the FD6818 and FD6818B:** Transmit audio stays muted until the synthesizer locks, and split versus simplex transmit is handled for the newer RF section (upstream WaveX issues #314, #317 and #302).
+- **Fixed position for a base radio:** With key **6** on the Parked Relay screen, a base radio with no live GPS fix can answer with the saved Home waypoint, marked as a fixed position. Off by default.
+
+### Everyday
+
+- **Rally Recall:** Sends the fleet to a saved point, with an optional countdown of 5, 10 or 15 minutes. Radios acknowledge, then report Moving and Arrived (within 30 m). The sender sees a board of **--**, **ACK**, **MOV** and **ARR**. **#** sends Stand Down. **How to open:** **Menu → Farm Tools → Rally Recall**.
+
+![Rally Recall board](docs/img/homestead4/rally-board.png)
+
+- **Missed-Call Badge:** Keeps the last five missed DMR calls. Home shows the latest missed caller and how long ago, and the LED flashes green twice every 3 seconds while a missed call is unseen. Hold **OK** on Home for 0.7 seconds to open the list. **PTT** talks back to the selected caller on that channel. **OK** replays the call if it is still in Voice Replay. The list is kept in RAM and is lost when the radio is turned off. **How to open:** **Menu → Farm Tools → Missed Calls**, or hold **OK** on Home.
+
+![Missed-call badge on Home](docs/img/homestead4/home-missed-badge.png)
+
+- **GPS Check:** Puts **GPS?** on Home when a position jump would need more than 120 mph, when a stationary radio loses its fix, or when GPS time disagrees with the radio clock by more than 5 seconds. While it is showing, the radio uses the last good position. On by default. **How to open:** **Menu → Farm Tools → GPS Check**.
+
+![GPS? flag on Home](docs/img/homestead4/gps-flag.png)
+
+- **Fleet Check:** Compares farm channel settings with the other radios: frequency, color code, timeslot, encryption on or off, and a short fingerprint of the key. The key itself is not sent. A mismatch shows up as a line such as **R3: VH1 cc differs**. Both radios need this version or later to exchange the reports. On by default. **How to open:** **Menu → Farm Tools → Fleet Check**.
+
+![Fleet Check](docs/img/homestead4/fleet-check.png)
+
+- **VOR and Games removed:** The VOR screen and the Games menu are no longer in this firmware.
+
+## v3 updates (1.8-homestead3)
 
 Eight new field and farm tools have been added to **Menu → Farm Tools**, along with faster menu navigation (**Farm Tools** now sits right under **Zone** in the main menu, **Back** returns to the Farm Tools list, and live screens no longer flicker).
 
@@ -25,7 +85,7 @@ Eight new field and farm tools have been added to **Menu → Farm Tools**, along
 - **Duress code (covert distress):** Lets a radio send a silent, encrypted distress alert with GPS without showing an alarm on the sender's screen. You can trigger it either by holding **1** on the Status Ping screen (which looks like a normal **COPY** to anyone watching) or by entering a separate 4-digit Duress PIN on the lock screen; the rest of the fleet gets a red **DURESS** banner marked **COVERT - DO NOT ACK**. **How to open:** **Menu → Farm Tools → Duress PIN** to set or clear the 4-digit PIN, or hold **1** inside **Menu → Farm Tools → Status Ping**.
 - **3-bearing DF Fix:** Helps track down a signal on your channel by combining two or three compass bearings taken from different GPS spots. Type a bearing or use your walking GPS heading, toggle ***** for body-shield null mode (+180°), and the radio solves the likely transmitter distance, bearing, and accuracy in metres—press **#** to save the fix as a waypoint. **How to open:** **Menu → Farm Tools → DF Fix (3-Brg)**.
 
-## What's new in 1.8-homestead2
+## v2 updates (1.8-homestead2)
 
 - **GPS stays locked while receiving or scanning.** Before, the radio could drop GPS data while it was busy and show "No fix" even with satellites locked. Radio Check now shows a `GPS err` count if any data is ever lost. *(From upstream WaveX [PR #287](https://github.com/uv32-wavex/wavex-dm32/pull/287) by Jon Schulman, jonnyborbs.)*
 - **FM squelch no longer sticks open after a strong signal.** It now closes within about 2 seconds once the signal is gone, instead of staying open until you change channels. *(From upstream WaveX [PR #263](https://github.com/uv32-wavex/wavex-dm32/pull/263) by wvunderground, KC8TAI.)*
@@ -69,7 +129,7 @@ Takes about 10 minutes. You can't break the radio doing this. The part that lets
 - Baofeng's own firmware file for the DM-32 (a file ending in `.bin`). The installer pulls the digital voice part out of it, because we're not allowed to include that part ourselves.
 
 **Step 1: Download two files**
-From the [Releases page](https://github.com/zorro1978/DM-32UV-Homestead/releases/latest), download `dm32uv-homestead-v1.8-homestead3-installer.html` and `dm32-backup.html`. Save both somewhere easy to find, like your Desktop.
+From the [Releases page](https://github.com/zorro1978/DM-32UV-Homestead/releases/latest), download `dm32uv-homestead-v1.8-homestead4-installer.html` and `dm32-backup.html`. Save both somewhere easy to find, like your Desktop.
 
 **Step 2: Back up your radio (don't skip this)**
 1. Turn the radio on normally and plug in the cable.
@@ -87,8 +147,8 @@ If Baofeng CPS or CHIRP is open, close it. Only one program can use the cable at
 4. When the **green light** comes on, let go. The screen stays dark, and that's normal.
 
 **Step 5: Install**
-1. Double-click `dm32uv-homestead-v1.8-homestead3-installer.html` so it opens in Chrome or Edge.
-2. Under **1. Choose what to install**, keep **WaveX 1.8-homestead3** picked, then choose your Baofeng `.bin` file.
+1. Double-click `dm32uv-homestead-v1.8-homestead4-installer.html` so it opens in Chrome or Edge.
+2. Under **1. Choose what to install**, keep **WaveX 1.8-homestead4** picked, then choose your Baofeng `.bin` file.
 3. Tick the box that says you have a backup. Also tick the red box that says you understand this is beta software.
 4. Click **Connect and install**, then pick your cable from the list.
 5. Wait 1 to 2 minutes. **Don't unplug anything or turn off the radio** until it says it's done.
@@ -108,7 +168,7 @@ Turn the radio off, then back on. That's it. Your channels, contacts and keys ar
 ```sh
 sh tools/build-csky-toolchain.sh          # C-SKY GCC, installs to ~/tc
 make                                      # -> build/wavex-dm32.bin (no codec)
-python3 tools/make_flasher.py 1.8-homestead3   # -> build/wavex-dm32-installer.html
+python3 tools/make_flasher.py 1.8-homestead4   # -> build/wavex-dm32-installer.html
 make sim                                  # desktop simulator
 make test                                 # upstream WaveX tests on the PC
 ```

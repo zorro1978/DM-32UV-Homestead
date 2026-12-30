@@ -11,6 +11,12 @@ void led_step(const led_in_t *in, uint32_t dt, int *g, int *r)
 	*g = *r = 0;
 	if (in->mode == LED_OFF) return;
 	if (in->tx) { *r = 1; return; }
+	// 1.8-homestead19e: missed calls: two green flashes, 0.15 s each, 0.25 s apart, every 3 s. Every LED mode but Off,
+	// with the screen lit or dark. Transmitting, receiving and (in All) an emergency keep their own patterns.
+	if (in->missed && !in->rx && !(in->mode == LED_ALL && in->emerg)) {
+		*g = in_period(3000, 0, 150) || in_period(3000, 400, 150);
+		return;
+	}
 	if (in->mode != LED_ALL) {
 		if (in->rx) *g = 1;
 		else if (in->mode == LED_BLINK && !in->lit) *g = in_period(5000, 0, 60);

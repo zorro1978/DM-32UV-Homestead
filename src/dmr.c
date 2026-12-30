@@ -7,7 +7,23 @@
 //  interrupt arms one burst (three LC headers, voice A-F, the terminator); the RF TX interrupt keys the RF and PA for
 //  the burst and the next timeslot interrupt unkeys it, so the radio hears the other slot.
 #include "dmr.h"
+#define FARM_POS_FIXED 0x08u	// 1.8-homestead19d: spare position-flag bit: the position is the saved Home waypoint (fixed), not a live fix
 #include "crypt.h"
+#include "gps.h"
+#include "fleetcheck.h"
+extern int gps_check_suspect(void) __attribute__((weak));
+#define FC_WEAK __attribute__((weak))
+extern int farm_check_opts(void) FC_WEAK;
+extern int radio_fc_count(void) FC_WEAK;
+extern int radio_fc_get(int i, fc_chan_t *out) FC_WEAK;
+extern int radio_fc_find(uint8_t id, fc_chan_t *out) FC_WEAK;
+extern int radio_fc_sending_ok(void) FC_WEAK;
+extern int fc_is_trailer(const uint8_t *u, int n) FC_WEAK;
+extern void fc_encode(const fc_chan_t *c, uint8_t out[FC_TRAIL]) FC_WEAK;
+static uint8_t gps_suspect_bit(int has) { return has && gps_check_suspect && gps_check_suspect() ? FARM_POS_SUSPECT : 0; }
+static uint8_t fc_rxq[9], fc_rxpeer;
+static volatile uint8_t fc_rxready;
+
 #include "farm.h"
 #include "t3.h"
 #include "hw.h"
@@ -18,6 +34,7 @@
 #include "codec.h"
 #include "ambe.h"
 #include "voice.h"
+#include "conceal.h"			// PR #294: DMR frame repair
 #include "mini.h"
 // EA7JRS: the MESSAGES inbox (inbox.c), weak: host tests link without it
 #include "inbox.h"
@@ -256,6 +273,22 @@ static uint8_t farm_my_spd, farm_my_hdg = 0xFF, farm_my_batt = 0xFF;
 static uint32_t farm_nonce_ctr;
 static uint8_t voice_guard_checked;
 static uint32_t replay_last_seq;
+// 1.8-homestead18: Go Dark ACK, Rekey ACK, Mesh receipt, Voice Relay TX, and OTA key auto-adopt
+static uint32_t gd_ack_to, gd_ack_at, gd_ack_last_t;
+static uint8_t gd_ack_seq, gd_ack_light, gd_ack_sent;
+static uint32_t rk_ack_to, rk_ack_at;
+static uint8_t rk_ack_sess, rk_ack_slot, rk_ack_kid, rk_ack_kcv[2];
+static uint32_t mesh_rcpt_to, mesh_rcpt_at, mesh_rcpt_id;
+static uint8_t rx_lc_relayed, vrelay_txing, dmr_key_adopted_flag;
+// 1.8-homestead19: Rally ACK, Stun/Wipe ACK & wipe trigger, Mesh via_slot tracking
+static uint32_t rally_ack_to, rally_ack_at;
+static uint8_t rally_ack_seq;
+static uint32_t sec_ack_to, sec_ack_at, sec_ack_ctr;
+static uint8_t sec_ack_act, sec_ack_wipe;
+static uint8_t dmr_sec_wipe_due;
+static uint8_t mesh_rcpt_via;
+int dmr_take_key_adopted(void) { int r = dmr_key_adopted_flag; dmr_key_adopted_flag = 0; return r; }
+int dmr_tx_vrelay_active(void) { return vrelay_txing; }
 static uint32_t a_rssi_t;
 static int enc_farm_ch(void) { return crypt_type() == PRIV_AES256 && (crypt_tx_on() || crypt_chan_lock() == 1); }
 void dmr_farm_set_motion(uint8_t spd_mph, uint8_t hdg16) { farm_my_spd = spd_mph; farm_my_hdg = hdg16; }
@@ -463,8 +496,73 @@ static void data_done(void)
 			}
 			return;
 		}
-		if (dport == 4002) {			// 1.8-homestead12/13: Farm Suite DMR data (WXB, WXS, WXL, WXD, WXP)
-			int for_me = (!data_group && dmr_my_id && data_dst == dmr_my_id);
+		if (dport == 4002) {			// 1.8-homestead12..19: Farm Suite DMR data + Mesh/SmartRelay (WXM/WXN), Rally (WXV), Stun/Wipe (WXZ)
+			uint32_t phy_src = data_src;
+			// 1.8-homestead19e: take the Fleet Settings Check trailer off before the packet goes on to its handler or the mesh
+			if (un >= FC_TRAIL + 5 && u[0] == 'W' && u[1] == 'X' && u[2] != 'M' && u[2] != 'K' &&
+			    fc_is_trailer && fc_is_trailer(u, un)) {
+				un -= FC_TRAIL;
+				int peer = farm_fleet_is_member(phy_src);
+				if (peer >= 0 && phy_src != dmr_my_id && (data_group || (dmr_my_id && data_dst == dmr_my_id)) &&
+				    farm_fleet_is_trusted(phy_src) && !fc_rxready) {
+					memcpy(fc_rxq, u + un, 9); fc_rxpeer = (uint8_t)peer; fc_rxready = 1;
+				}
+			}
+			if (phy_src && phy_src != dmr_my_id && farm_fleet_is_member(phy_src) >= 0) {
+				farm_nbr_note_rx(phy_src, dmr_diag.lvl, 0, -1, board_ticks() / TICK_MS);
+			}
+			uint32_t eff_src = data_src, eff_dst = data_dst;
+			int eff_group = data_group, from_mesh = 0, mesh_allow_fwd = 1;
+			uint8_t mesh_hops = 0, rx_via_slot = 0;
+			const uint8_t *mu = u; int mun = un;
+			if (eff_src && eff_src != dmr_my_id && mun >= 18 && mu[0] == 'W' && mu[1] == 'X' && mu[2] == 'M') {
+				uint8_t mflags = mu[3];
+				if (mflags & 2u) {	// WXM Delivery Receipt (18 B)
+					uint32_t mnonce = (uint32_t)mu[4] << 24 | (uint32_t)mu[5] << 16 | (uint32_t)mu[6] << 8 | mu[7];
+					uint8_t mpay[8]; memcpy(mpay, mu + 8, 8);
+					int kslot = 0;
+					int aok = crypt_farm_open_ex(eff_src, mnonce, mflags, mpay, 8, mu + 16, &kslot) && (mflags & 1u);
+					if (aok && farm_fleet_is_trusted(eff_src)) {
+						if (kslot == 2) dmr_key_adopted_flag = 1;
+						uint32_t rmid = (uint32_t)mpay[0] << 24 | (uint32_t)mpay[1] << 16 | (uint32_t)mpay[2] << 8 | mpay[3];
+						uint32_t rdst = (uint32_t)mpay[4] << 16 | (uint32_t)mpay[5] << 8 | mpay[6];
+						uint8_t rhops = (uint8_t)(mpay[7] & 0x0Fu);
+						uint8_t rvia  = (uint8_t)((mpay[7] >> 4) & 0x0Fu);
+						if (rdst == dmr_my_id) farm_mesh_on_receipt_ex(eff_src, rmid, rvia, (int8_t)dmr_diag.lvl);
+						else if (farm_mesh_is_on() && rhops > 1 && !farm_mesh_seen_or_add(eff_src, mnonce)) {
+							farm_mesh_enqueue(eff_src, rdst, 0, mnonce, (uint8_t)(rhops - 1), 0, 0, mu, 18, board_ticks());
+						}
+						data_touch();
+					}
+					return;
+				} else if (mun >= 20) {	// WXM Relay Envelope (optional directed relay_id when mflags & 8)
+					uint8_t hops = mu[4];
+					uint32_t osrc = (uint32_t)mu[5] << 16 | (uint32_t)mu[6] << 8 | mu[7];
+					uint32_t odst = (uint32_t)mu[8] << 16 | (uint32_t)mu[9] << 8 | mu[10];
+					uint32_t mid  = (uint32_t)mu[11] << 24 | (uint32_t)mu[12] << 16 | (uint32_t)mu[13] << 8 | mu[14];
+					uint8_t ilen  = mu[15];
+					uint32_t named_relay = 0;
+					if ((mflags & 8u) && 19 + (int)ilen <= mun) {
+						named_relay = (uint32_t)mu[16 + ilen] << 16 | (uint32_t)mu[17 + ilen] << 8 | mu[18 + ilen];
+					}
+					farm_mesh_on_heard_relay(osrc, mid);
+					if (!osrc || osrc == dmr_my_id || ilen < 5 || 16 + (int)ilen > mun) return;
+					if (farm_mesh_seen_or_add(osrc, mid)) return;
+					if (named_relay && named_relay != dmr_my_id) mesh_allow_fwd = 0;
+					if (phy_src != osrc) {
+						int ps = farm_fleet_is_member(phy_src);
+						if (ps >= 0) rx_via_slot = (uint8_t)(ps + 1);
+					}
+					eff_src = osrc; eff_dst = odst; eff_group = (mflags & 4u) != 0;
+					from_mesh = 1; mesh_hops = hops;
+					u = mu + 16; un = ilen;
+					data_src = eff_src; data_dst = eff_dst; data_group = eff_group;
+					dup = 0;
+				}
+			}
+			int for_me = (!eff_group && dmr_my_id && eff_dst == dmr_my_id);
+			int mesh_ok = 0, mesh_is_dist = 0, mesh_is_dur = 0, mesh_is_ack = 0;
+			uint32_t mesh_mid = 0;
 			if (data_src && data_src != dmr_my_id && un >= 5 && u[0] == 'W' && u[1] == 'X') {
 				if (for_me && u[2] == 'B' && un >= 6) {
 					uint8_t cmd = u[3];
@@ -506,6 +604,7 @@ static void data_done(void)
 					uint8_t bp = 0xFF, bw = 0;
 					if ((flags & 4) && un >= pos_end + 1) farm_batt_unpack_byte(u[pos_end], &bp, &bw);
 					if (!dup && code >= 1 && code <= 3) {
+						if (got_gps && (flags & FARM_POS_FIXED)) got_gps |= 2;	// 1.8-homestead19d: fixed (Home) position
 						farm_ev_push_ex('S', data_src, code, got_gps, 0, spd, hdg, 0, 0);
 						dmr_farm_ev.batt_pct = bp; dmr_farm_ev.batt_weak = bw;
 						uint32_t now = board_ticks();
@@ -515,6 +614,7 @@ static void data_done(void)
 						}
 						data_touch();
 					} else if (!dup && (code & 0x80u) && (code & 0x7Fu) >= 1 && (code & 0x7Fu) <= 3) {
+						if (got_gps && (flags & FARM_POS_FIXED)) got_gps |= 2;	// 1.8-homestead19d
 						farm_ev_push_ex('A', data_src, (uint8_t)(code & 0x7Fu), got_gps, 0, spd, hdg, 0, 0);
 						data_touch();
 					}
@@ -565,6 +665,7 @@ static void data_done(void)
 							}
 							uint8_t bp = 0xFF, bw = 0;
 							if (pflg & 4) farm_batt_unpack_byte(pay[13], &bp, &bw);
+							if (got_gps && (pflg & FARM_POS_FIXED)) got_gps |= 2;	// 1.8-homestead19d
 							farm_ev_push_ex('L', data_src, pseq, got_gps, rem_rssi, pay[11], pay[12], 0, 0);
 							dmr_farm_ev.batt_pct = bp; dmr_farm_ev.batt_weak = bw;
 							if (plen >= 15 && (pflg & 8)) dmr_farm_ev.max_spd_mph = pay[14];
@@ -585,6 +686,7 @@ static void data_done(void)
 						}
 						if ((flags & 2) && un >= pos_end + 2) { spd = u[pos_end]; hdg = u[pos_end + 1]; pos_end += 2; }
 						if ((flags & 4) && un >= pos_end + 1) farm_batt_unpack_byte(u[pos_end], &bp, &bw);
+						if (got_gps && (flags & FARM_POS_FIXED)) got_gps |= 2;	// 1.8-homestead19d
 						farm_ev_push_ex('L', data_src, seq, got_gps, rem_rssi, spd, hdg, 0, 0);
 						dmr_farm_ev.batt_pct = bp; dmr_farm_ev.batt_weak = bw;
 						data_touch();
@@ -669,6 +771,7 @@ static void data_done(void)
 									got_gps = 1;
 								}
 							}
+							if (got_gps && (pay[1] & 2)) got_gps |= 2;	// 1.8-homestead19d: fixed (Home) position
 							farm_ev_push_ex('H', data_src, pay[0], got_gps, 0, pay[10], pay[11], la, lo);
 							data_touch();
 						}
@@ -726,6 +829,203 @@ static void data_done(void)
 								dmr_farm_ev.extra16 = brg;
 							}
 							data_touch();
+						}
+					}
+				} else if ((data_group || for_me) && u[2] == 'G' && un >= 14) {	// 1.8-homestead18: Fleet Go Dark / Go Light (WXG)
+					uint8_t flags = u[3];
+					uint32_t nonce = (uint32_t)u[4] << 24 | (uint32_t)u[5] << 16 | (uint32_t)u[6] << 8 | u[7];
+					uint8_t pay[4]; memcpy(pay, u + 8, 4);
+					if (!dup) {
+						int kslot = 0;
+						int aok = crypt_farm_open_ex(data_src, nonce, flags, pay, 4, u + 12, &kslot) && (flags & 1u);
+						if (farm_guard_allow_data(data_src, aok, nonce, enc_farm_ch(), dmr_diag.lvl, board_ticks() / TICK_MS)) {
+							if (kslot == 2) dmr_key_adopted_flag = 1;
+							uint8_t seq = pay[0];
+							if (flags & 2u) {
+								farm_ev_push_ex('g', data_src, 0, 0, 0, 0, 0xFF, 0, 0);
+								dmr_farm_ev.extra8 = seq;
+								mesh_is_ack = 1;
+							} else {
+								int go_light = (flags & 4u) != 0;
+								int silent = (flags & 8u) != 0;
+								int want_ack = 0;
+								if (farm_godark_on_cmd(data_src, seq, go_light, silent, &want_ack)) {
+									farm_ev_push_ex('G', data_src, (uint8_t)((go_light ? 1 : 0) | (silent ? 2 : 0)), 0, 0, 0, 0xFF, 0, 0);
+									dmr_farm_ev.extra8 = seq;
+									if (want_ack) {
+										uint32_t now = board_ticks();
+										if (!gd_ack_to && (!gd_ack_sent || now - gd_ack_last_t >= 2000u * TICK_MS)) {
+											gd_ack_to = data_src; gd_ack_at = now;
+											gd_ack_seq = seq; gd_ack_light = (uint8_t)go_light;
+										}
+									}
+								}
+							}
+							mesh_ok = 1; mesh_mid = nonce;
+							data_touch();
+						}
+					}
+				} else if ((data_group || for_me) && u[2] == 'E' && un >= 14) {	// 1.8-homestead19: Base NOAA WX Alert (WXE)
+					uint8_t flags = u[3];
+					uint32_t nonce = (uint32_t)u[4] << 24 | (uint32_t)u[5] << 16 | (uint32_t)u[6] << 8 | u[7];
+					uint8_t pay[4]; memcpy(pay, u + 8, 4);
+					if (!dup) {
+						int kslot = 0;
+						int aok = crypt_farm_open_ex(data_src, nonce, flags, pay, 4, u + 12, &kslot) && (flags & 1u);
+						if (farm_guard_allow_data(data_src, aok, nonce, enc_farm_ch(), dmr_diag.lvl, board_ticks() / TICK_MS)) {
+							if (kslot == 2) dmr_key_adopted_flag = 1;
+							farm_wx_on_alert(data_src, pay[0], pay[1]);
+							mesh_ok = 1; mesh_mid = nonce;
+							data_touch();
+						}
+					}
+				} else if ((data_group || for_me) && u[2] == 'K' && un >= 12 && un <= 58) {	// 1.8-homestead18: OTA Rekey (WXK)
+					uint8_t flags = u[3];
+					uint32_t nonce = (uint32_t)u[4] << 24 | (uint32_t)u[5] << 16 | (uint32_t)u[6] << 8 | u[7];
+					int plen = un - 10;
+					uint8_t pay[48]; memcpy(pay, u + 8, (size_t)plen);
+					if (!dup) {
+						int kslot = 0;
+						int aok = crypt_farm_open_ex(data_src, nonce, flags, pay, plen, u + 8 + plen, &kslot) && (flags & 1u);
+						if (farm_guard_allow_data(data_src, aok, nonce, enc_farm_ch(), dmr_diag.lvl, board_ticks() / TICK_MS)) {
+							if (kslot == 2) dmr_key_adopted_flag = 1;
+							uint8_t sub = pay[0];
+							if (sub == 1 && for_me && plen >= 39) {
+								if (farm_rekey_on_offer(data_src, pay[1], pay[2], pay[3], pay + 4, pay + 7)) {
+									rk_ack_to = data_src; rk_ack_at = board_ticks();
+									rk_ack_sess = pay[1]; rk_ack_slot = pay[2]; rk_ack_kid = pay[3];
+									rk_ack_kcv[0] = pay[4]; rk_ack_kcv[1] = pay[5];
+								}
+							} else if (sub == 2 && for_me && plen >= 6) {
+								farm_rekey_on_offer_ack(data_src, pay[1], pay + 4);
+								mesh_is_ack = 1;
+							} else if (sub == 3 && plen >= 8) {
+								farm_rekey_on_commit(data_src, pay[1], pay[2], pay[3], pay[4], pay + 5);
+							} else if (sub == 4 && plen >= 2) {
+								farm_rekey_on_abort(data_src, pay[1]);
+							}
+							mesh_ok = 1; mesh_mid = nonce;
+							data_touch();
+						}
+					}
+				} else if ((data_group || for_me) && u[2] == 'N' && un >= 18) {	// 1.8-homestead19: Neighbor & Parked/Base Relay Beacon (WXN)
+					uint8_t flags = u[3];
+					uint32_t nonce = (uint32_t)u[4] << 24 | (uint32_t)u[5] << 16 | (uint32_t)u[6] << 8 | u[7];
+					uint8_t pay[8]; memcpy(pay, u + 8, 8);
+					if (!dup) {
+						int kslot = 0;
+						int aok = crypt_farm_open_ex(data_src, nonce, flags, pay, 8, u + 16, &kslot) && (flags & 1u);
+						if (farm_guard_allow_data(data_src, aok, nonce, enc_farm_ch(), dmr_diag.lvl, board_ticks() / TICK_MS)) {
+							if (kslot == 2) dmr_key_adopted_flag = 1;
+							uint32_t now_ms = board_ticks() / TICK_MS;
+							int role = (int)(pay[1] & 3u);
+							farm_nbr_note_rx(data_src, dmr_diag.lvl, pay[0], role, now_ms);
+							farm_nbr_note_report(data_src, pay[0], role, (const int8_t *)(pay + 2), now_ms);
+							data_touch();
+						}
+					}
+				} else if ((data_group || for_me) && u[2] == 'V' && un >= 22) {	// 1.8-homestead19: Rally Recall (WXV)
+					uint8_t flags = u[3];
+					uint32_t nonce = (uint32_t)u[4] << 24 | (uint32_t)u[5] << 16 | (uint32_t)u[6] << 8 | u[7];
+					uint8_t pay[12]; memcpy(pay, u + 8, 12);
+					if (!dup) {
+						int kslot = 0;
+						int aok = crypt_farm_open_ex(data_src, nonce, flags, pay, 12, u + 20, &kslot) && (flags & 1u);
+						if (farm_guard_allow_data(data_src, aok, nonce, enc_farm_ch(), dmr_diag.lvl, board_ticks() / TICK_MS)) {
+							if (kslot == 2) dmr_key_adopted_flag = 1;
+							uint8_t sub = pay[0], seq = pay[1], wpi = pay[2], cmin = pay[3];
+							int32_t la = (int32_t)((uint32_t)pay[4] << 24 | (uint32_t)pay[5] << 16 | (uint32_t)pay[6] << 8 | pay[7]);
+							int32_t lo = (int32_t)((uint32_t)pay[8] << 24 | (uint32_t)pay[9] << 16 | (uint32_t)pay[10] << 8 | pay[11]);
+							if (sub == 1) {
+								int want_ack = 0;
+								if (farm_rally_on_cmd(data_src, seq, wpi, cmin, la, lo, &want_ack)) {
+									if (want_ack && !rally_ack_to) {
+										rally_ack_to = data_src; rally_ack_seq = seq; rally_ack_at = board_ticks();
+									}
+								}
+							} else if (sub >= 2 && sub <= 4) {
+								farm_rally_on_status(data_src, seq, (uint8_t)(sub - 1u));
+								mesh_is_ack = 1;
+							} else if (sub == 5) {
+								farm_rally_on_stand_down(data_src, seq);
+							}
+							mesh_ok = 1; mesh_mid = nonce;
+							data_touch();
+						}
+					}
+				} else if ((data_group || for_me) && u[2] == 'Z' && un >= 22) {	// 1.8-homestead19: Stun / Wipe / Untrust (WXZ)
+					uint8_t flags = u[3];
+					uint32_t nonce = (uint32_t)u[4] << 24 | (uint32_t)u[5] << 16 | (uint32_t)u[6] << 8 | u[7];
+					uint8_t pay[12]; memcpy(pay, u + 8, 12);
+					if (!dup) {
+						int kslot = 0;
+						int aok = crypt_farm_open_ex(data_src, nonce, flags, pay, 12, u + 20, &kslot) && (flags & 1u);
+						if (aok && farm_fleet_is_member(data_src) >= 0) {
+							if (kslot == 2) dmr_key_adopted_flag = 1;
+							uint8_t act = pay[0];
+							uint32_t tid = (uint32_t)pay[1] << 16 | (uint32_t)pay[2] << 8 | pay[3];
+							uint32_t ctr = (uint32_t)pay[4] << 24 | (uint32_t)pay[5] << 16 | (uint32_t)pay[6] << 8 | pay[7];
+							if (act == FARM_SEC_ACT_ACK && for_me) {
+								farm_sec_on_ack(data_src, pay[8], ctr);
+								mesh_is_ack = 1;
+							} else if (act >= FARM_SEC_ACT_STUN && act <= FARM_SEC_ACT_RETRUST) {
+								int want_ack = 0, do_wipe = 0;
+								if (farm_sec_on_cmd(data_src, dmr_my_id, tid, act, ctr, pay + 8, &want_ack, &do_wipe)) {
+									if (want_ack && !sec_ack_to) {
+										sec_ack_to = data_src; sec_ack_act = act; sec_ack_ctr = ctr;
+										sec_ack_wipe = (uint8_t)(do_wipe != 0); sec_ack_at = board_ticks();
+									} else if (do_wipe) {
+										dmr_sec_wipe_due = 1;
+									}
+								}
+							}
+							mesh_ok = 1; mesh_mid = nonce;
+							data_touch();
+						}
+					}
+				}
+				if (!mesh_ok && farm_mesh_is_on() && farm_fleet_is_member(data_src) >= 0 && un <= FARM_MESH_MAX_INNER) {
+					uint8_t t = u[2];
+					if ((t == 'D' && un >= 22) || (t == 'Q' && un >= 14) || (t == 'R' && un >= 26) ||
+					    (t == 'P' && un >= 20) || (t == 'H' && un >= 14) || (t == 'G' && un >= 14) ||
+					    (t == 'K' && un >= 12 && un <= 58) || (t == 'V' && un >= 22) || (t == 'Z' && un >= 22) || (t == 'E' && un >= 14)) {
+						uint8_t fl = u[3];
+						uint32_t nn = (uint32_t)u[4] << 24 | (uint32_t)u[5] << 16 | (uint32_t)u[6] << 8 | u[7];
+						int pl = un - 10;
+						if (pl > 0 && pl <= 48 && (fl & 1u)) {
+							uint8_t tmp[48]; memcpy(tmp, u + 8, (size_t)pl);
+							int ks = 0;
+							if (crypt_farm_open_ex(data_src, nn, fl, tmp, pl, u + 8 + pl, &ks)) {
+								if (ks == 2) dmr_key_adopted_flag = 1;
+								mesh_ok = 1; mesh_mid = nn;
+								if (t == 'D') { mesh_is_dist = 1; mesh_is_dur = (fl & 4u) != 0; mesh_is_ack = (fl & 2u) != 0; }
+								else if (t == 'Q' || t == 'P' || t == 'H' || t == 'G') mesh_is_ack = (fl & 2u) != 0;
+							}
+						}
+					} else if (t == 'S' && un >= 6) {
+						mesh_ok = 1;
+						mesh_mid = ((uint32_t)'S' << 16) | ((uint32_t)u[3] << 8) | u[4];
+						mesh_is_ack = (u[3] & 0x80u) != 0;
+					} else if (t == 'L' && un >= 5) {
+						mesh_ok = 1;
+						mesh_mid = ((uint32_t)'L' << 16) | ((uint32_t)u[3] << 8) | u[4];
+						mesh_is_ack = (u[3] & 0x80u) != 0;
+					}
+				}
+				if (mesh_ok && mesh_mid) {
+					int already = from_mesh ? 0 : farm_mesh_seen_or_add(data_src, mesh_mid);
+					if (!already) {
+						uint8_t next_hops = from_mesh ? (uint8_t)(mesh_hops > 1 ? mesh_hops - 1 : 0) : farm_mesh_get_hops();
+						if (farm_parked_is_base() && farm_bridge_is_on()) {
+							int cur_ch = farm_freq_to_idx(rf.hz);
+							if (cur_ch >= 0) farm_bridge_enqueue_data(data_src, data_dst, data_group, mesh_mid, mesh_is_dist, mesh_is_dur, u, (uint8_t)un, (uint8_t)cur_ch);
+						}
+						if (mesh_allow_fwd && (farm_mesh_is_on() || farm_parked_is_active()) && next_hops >= 1 && (!for_me || data_group)) {
+							farm_mesh_enqueue(data_src, data_dst, data_group, mesh_mid, next_hops,
+							                  mesh_is_dist, mesh_is_dur, u, (uint8_t)un, board_ticks());
+						}
+						if (for_me && farm_mesh_is_on() && !mesh_is_ack && !mesh_is_dur && !farm_emcon_is_on() && !mesh_rcpt_to) {
+							mesh_rcpt_to = data_src; mesh_rcpt_at = board_ticks(); mesh_rcpt_id = mesh_mid; mesh_rcpt_via = rx_via_slot;
 						}
 					}
 				}
@@ -870,18 +1170,21 @@ static void deframe(void)
 		for (int i = 0; i < 27; i++) q[i] = VRAM[i];
 		vqb[vq_head % VQ] = (uint8_t)burst;
 		if (burst == 1) crypt_rx_burst_a(board_ticks() / TICK_MS);
+		else crypt_rx_burst_v(burst, board_ticks() / TICK_MS);	// 1.8-homestead19d
 		WX_SYNC(); vq_head++;			// 1.5 (PR #81): the slot written before it is handed over
 		last_voice_t = board_ticks();
 		dmr_stats.bursts++;
 	} else if (dtype == 1 && crc_ok) {
 		if (want_ts && ts && ts != want_ts) return;
 		got_lc(RXRAM, 1);
+		rx_lc_relayed = (uint8_t)((RXRAM[2] & 0x08) != 0);
 		crypt_rx_new((RXRAM[2] & 0x40) != 0);	// a voice LC header: a new call (its PI header follows)
 		voice_guard_checked = 0;
 		voice_slot = slot;
 	} else if (dtype == 0 && crc_ok) {		// a PI header: the call is encrypted (algorithm, key ID, MI)
 		if (want_ts && ts && ts != want_ts) return;
 		crypt_rx_pi(RXRAM);
+		crypt_rx_pi_time(board_ticks() / TICK_MS);	// 1.8-homestead19d: fade-at-start rescue
 		if (dmr_call.src) {
 			farm_guard_note_voice(dmr_call.src, crypt_rx_state(), crypt_rx_mi(), enc_farm_ch(), dmr_diag.lvl, board_ticks() / TICK_MS);
 			voice_guard_checked = 1;
@@ -899,6 +1202,7 @@ static void deframe(void)
 		if (want_ts && ts && ts != want_ts) return;
 		dmr_call.active = 0; voice_slot = -1;
 		crypt_rx_new(0);			// 1.1.2: the call's privacy state ends with it
+		farm_vrelay_on_call_end();
 		dmr_stats.terms++;
 	}
 }
@@ -920,7 +1224,7 @@ static void sys_isr(void)
 			// the chip after a call opened it again, a second at a time
 			if (emb_ok && flco >= 4 && flco <= 8) got_lc(RXRAM, 1);		// talker alias, GPS
 			else if (emb_ok && !dmr_call.active && (flco == 0 || flco == 3) && board_ticks() - last_voice_t < 390u * TICK_MS) {
-				crypt_rx_call((RXRAM[2] & 0x40) != 0); got_lc(RXRAM, 1);
+				rx_lc_relayed = (uint8_t)((RXRAM[2] & 0x08) != 0); crypt_rx_call((RXRAM[2] & 0x40) != 0); got_lc(RXRAM, 1);
 			}
 		}
 	}
@@ -979,6 +1283,7 @@ static void lc_to_txram(int checksum) { lc_to_txram_from(tx_lc, checksum); }
 static int wake_try, wait_ticks;
 static volatile int tx_woke;	// the repeater answered a wake-up (radio.c says so once)
 int dmr_tx_woke_take(void) { int w = tx_woke; tx_woke = 0; return w; }
+static uint32_t txrx_last_burst(void);
 static void tx_tick(void)
 {
 	if (keyed && board_ticks() - key_t >= 40u * TICK_MS) { key_off(); keyed = 0; }	// the timer missed
@@ -1045,7 +1350,7 @@ static void tx_tick(void)
 		dmr_stats.tx_bursts++;
 		return;
 	case T_DATA:					// the next burst of a data transmission
-		if (bi >= nb) { tx_state = T_DONE; C7(0x408) = 0; return; }
+		if (bi >= nb) { tx_state = T_DONE; C7(0x408) = txrx_last_burst(); return; }	// 1.8-homestead19d: the last burst goes on air
 		for (int i = 0; i < 12; i++) TXRAM[i] = bd[bi][i];
 		C7(0x418) = bt[bi]; C7(0x408) = 0x80;
 		bi++;
@@ -1053,7 +1358,7 @@ static void tx_tick(void)
 		return;
 	case T_RAW: {
 		if (rq_h == rq_t) {
-			if (raw_end) { tx_state = T_DONE; C7(0x408) = 0; return; }
+			if (raw_end) { tx_state = T_DONE; C7(0x408) = txrx_last_burst(); return; }	// 1.8-homestead19d
 			if (raw_voice) {			// the host is late: a silent voice burst keeps the call up
 				raw_vi = (raw_vi + 1) % 6;
 				if (raw_vi == 0) lc_to_txram(1);
@@ -1082,8 +1387,8 @@ static void tx_tick(void)
 		dmr_stats.tx_bursts++;
 		return;
 	}
-	case T_DONE:
-		C7(0x408) = 0;
+	case T_DONE:					// voice: the tick at which the terminator goes on air
+		C7(0x408) = txrx_last_burst();		// 1.8-homestead19d (a data / raw list wrote the same on its own end tick)
 		txing = 0;
 		return;
 	}
@@ -1136,6 +1441,11 @@ static miclimit_t mic_lim;
 #define MQ 1024
 static int16_t micq[MQ];
 static volatile uint32_t mic_head, mic_tail;
+// 1.8-homestead19d: stuck-PTT detector: board time of the last mic block above "near silence" on DMR transmit (0: none yet)
+#define STUCK_MIC_DMR 400		// about -38 dBFS peak: quiet speech is well above, a pocket's rub and hiss below
+volatile uint32_t dmr_mic_loud_t;
+uint32_t dmr_mic_loud_age_ms(void) { uint32_t t = dmr_mic_loud_t; return !t ? 0xFFFFFFFFu : (board_ticks() - t) / TICK_MS; }
+void dmr_mic_loud_reset(void) { dmr_mic_loud_t = 0; }
 static void pcm_wr_isr(void)
 {
 	C7(0x3B0) = 0x10;
@@ -1143,6 +1453,7 @@ static void pcm_wr_isr(void)
 	int pk = c7_mic_pk;				// 1.5 (#76): the mic meter on digital transmit
 	for (int i = 0; i < 80; i++) { int v = MIC[i]; micq[(mic_head + (uint32_t)i) & (MQ - 1)] = (int16_t)v; if (v < 0) v = -v; if (v > pk) pk = v; }
 	c7_mic_pk = (uint16_t)(pk > 65535 ? 65535 : pk);
+	if (pk >= STUCK_MIC_DMR) dmr_mic_loud_t = board_ticks() | 1u;	// 1.8-homestead19d: stuck-PTT detector (the UI's meter read clears c7_mic_pk)
 	WX_SYNC(); mic_head += 80;
 	if (mic_head - mic_tail > MQ) mic_tail = mic_head - MQ;
 }
@@ -1171,6 +1482,15 @@ static void rx_restart(void)
 // 1.1.2: after a direct-mode transmission, back to receive with the slot timing kept, as RadioFoundry's rx_hold: passive
 // LAYER2, receive the next slot, no slot sync release. rx_restart released both syncs after every over, and the next
 // over then got no slot ticks (nothing sent) until another station's bursts gave the chip a timing again
+// 1.8-homestead19d (the idea of RadioFoundry #2472): on our own timing in direct mode, the receive slot sync is released as
+// the last burst goes on air. From the key-up until our first burst switches the RF (about 27 ms) the receiver still hears
+// the channel, and a sync taken there (noise, another station, the other radio keying at the same moment) starts receive
+// slot timing that runs on unseen through our transmission. rx_after_tx keeps that timing, so a simplex reply that starts
+// 25-125 ms after we unkey, at another phase, was not framed until the 150 ms restart. Nothing is heard from the last
+// burst's start until it ends, so no sync of ours is lost. Only the receive sync (0x800000): the transmit slot sync stays,
+// so the next over still gets its slot ticks. Through a repeater the timing is the repeater's: unchanged.
+static uint32_t txrx_last_burst(void) { return repeater ? 0u : 0x800000u; }
+
 static void rx_after_tx(void)
 {
 	if (repeater) { rx_restart(); return; }
@@ -1306,6 +1626,25 @@ static int send_udp_pre(uint32_t tx_hz, int power, uint32_t dst, int group, uint
 	static uint8_t ip[28 + 160];
 	if (dlen > 160) dlen = 160;
 	int n = 28 + dlen;
+	int fc_add = 0;
+	uint8_t fc_t[FC_TRAIL];
+	if (port == 4002 && dlen >= 5 && dlen + FC_TRAIL <= 160 && data[0] == 'W' && data[1] == 'X' &&
+	    src == dmr_my_id && farm_fleet_is_member(src) >= 0 && farm_check_opts && !(farm_check_opts() & 0x20) &&
+	    radio_fc_sending_ok && radio_fc_sending_ok() && radio_fc_count && radio_fc_get && fc_encode) {
+		uint8_t t = data[2];
+		// Trailing bytes on these packets are ignored by older direct receivers. Leave mesh-relayed
+		// authenticated packets, distress, security and rekey untouched (older relays read the MAC from the packet end).
+		int eligible = t == 'N' || (t == 'S' && data[3] != 0x14) || (t == 'L' && data[3] != 0x12);
+		if (eligible) {
+			static uint8_t turn;
+			int cnt = radio_fc_count();
+			fc_chan_t c;
+			if (cnt > 0 && radio_fc_get(turn % cnt, &c)) {
+				fc_encode(&c, fc_t); fc_add = 1; turn++;
+			}
+		}
+	}
+	if (fc_add) n += FC_TRAIL;
 	memset(ip, 0, sizeof ip);
 	ip[0] = 0x45; ip[2] = (uint8_t)(n >> 8); ip[3] = (uint8_t)n; ip[5] = (uint8_t)(dmr_msg_seq + 1); ip[8] = 64; ip[9] = 17;
 	ip[12] = 12; put24(ip + 13, src);
@@ -1314,6 +1653,7 @@ static int send_udp_pre(uint32_t tx_hz, int power, uint32_t dst, int group, uint
 	uint8_t *u = ip + 20;
 	u[0] = (uint8_t)(port >> 8); u[1] = (uint8_t)port; u[2] = (uint8_t)(port >> 8); u[3] = (uint8_t)port; u[4] = (uint8_t)((n - 20) >> 8); u[5] = (uint8_t)(n - 20);
 	memcpy(u + 8, data, (size_t)dlen);
+	if (fc_add) memcpy(u + 8 + dlen, fc_t, FC_TRAIL);
 	{	// the UDP checksum over the pseudo header
 		uint8_t ph[12] = { ip[12], ip[13], ip[14], ip[15], ip[16], ip[17], ip[18], ip[19], 0, 17, u[4], u[5] };
 		uint32_t s = ip_sum(ph, 12, 0); s = ip_sum(u, n - 20, s);
@@ -1490,6 +1830,9 @@ int dmr_send_gps_ping(uint32_t tx_hz, int power, uint32_t dst, uint32_t src)
 	return send_udp_pre(tx_hz, power, dst, 0, src, 4001, doc, m, 16);
 }
 // 1.8-homestead11: auto-reply to an LRRP Immediate Location Request with PDU 0x07 (0x51 fix, or 0x37 0x06 no-fix)
+// 1.8-homestead19d: base fixed position. With the option On and no live fix, a position answer carries the saved Home
+// waypoint instead, flagged fixed (spare flag bit 0x08 of the position flags; homing reply: pay[1] bit 1). LRRP has no
+// spare flag, so its answer carries Home unflagged.
 int dmr_gps_reply_poll(uint32_t tx_hz, int power, int allowed, int has_fix, int32_t lat_e5, int32_t lon_e5)
 {
 	if (farm_emcon_is_on()) { gps_rep_to = 0; return 0; }
@@ -1497,6 +1840,7 @@ int dmr_gps_reply_poll(uint32_t tx_hz, int power, int allowed, int has_fix, int3
 	uint32_t now = board_ticks();
 	if (!allowed || !dmr_my_id || now - gps_rep_at > 3000u * TICK_MS) { gps_rep_to = 0; return 0; }
 	if (txing || dmr_call.active || now - last_burst_t < 120u * TICK_MS) return 0;
+	if (!has_fix && farm_fixed_pos_apply(has_fix, &lat_e5, &lon_e5)) has_fix = 1;	// 1.8-homestead19d
 	uint32_t to = gps_rep_to;
 	uint8_t req[4]; memcpy(req, gps_rep_id, 4);
 	gps_rep_to = 0;
@@ -1526,9 +1870,10 @@ int dmr_send_find_beacon(uint32_t tx_hz, int power, uint32_t dst, uint32_t src, 
 int dmr_send_status_ping(uint32_t tx_hz, int power, uint32_t dst, uint32_t src, uint8_t code, int has_gps, int32_t lat_e5, int32_t lon_e5)
 {
 	if (!dst || !src || code < 1 || code > 3) return 0;
+	int fixed = !has_gps && farm_fixed_pos_apply(has_gps, &lat_e5, &lon_e5);	if (fixed) has_gps = 1;	// 1.8-homestead19d
 	uint8_t pkt[16];
 	pkt[0] = 'W'; pkt[1] = 'X'; pkt[2] = 'S';
-	pkt[3] = code; pkt[4] = ++farm_tx_seq; pkt[5] = (uint8_t)((has_gps ? 1 : 0) | 2);
+	pkt[3] = code; pkt[4] = ++farm_tx_seq; pkt[5] = (uint8_t)((has_gps ? 1 : 0) | 2 | (fixed ? FARM_POS_FIXED : 0) | (fixed ? 0 : gps_suspect_bit(has_gps)));
 	int len = 6;
 	if (has_gps) {
 		uint32_t la = (uint32_t)lat_e5, lo = (uint32_t)lon_e5;
@@ -1586,7 +1931,7 @@ int dmr_send_distress_ex(uint32_t tx_hz, int power, uint32_t src, int is_ack, in
 	uint32_t nonce = farm_next_nonce();
 	uint8_t flags = (uint8_t)((is_ack ? 2 : 0) | (is_duress ? 4 : 0));
 	pay[0] = ++farm_tx_seq;
-	pay[1] = has_gps ? 1u : 0u;
+	pay[1] = (uint8_t)((has_gps ? 1u : 0u) | (is_ack ? 0 : gps_suspect_bit(has_gps)));
 	uint32_t la = has_gps ? (uint32_t)lat_e5 : 0u, lo = has_gps ? (uint32_t)lon_e5 : 0u;
 	pay[2] = (uint8_t)(la >> 24); pay[3] = (uint8_t)(la >> 16); pay[4] = (uint8_t)(la >> 8); pay[5] = (uint8_t)la;
 	pay[6] = (uint8_t)(lo >> 24); pay[7] = (uint8_t)(lo >> 16); pay[8] = (uint8_t)(lo >> 8); pay[9] = (uint8_t)lo;
@@ -1637,7 +1982,7 @@ int dmr_send_speed_alert(uint32_t tx_hz, int power, uint32_t dst, uint32_t src, 
 	memset(pay, 0, sizeof pay);
 	uint32_t nonce = farm_next_nonce();
 	uint8_t flags = 0;
-	pay[0] = ++farm_tx_seq; pay[1] = spd_mph; pay[2] = (uint8_t)(has_gps ? 1 : 0); pay[3] = farm_my_hdg;
+	pay[0] = ++farm_tx_seq; pay[1] = spd_mph; pay[2] = (uint8_t)((has_gps ? 1 : 0) | gps_suspect_bit(has_gps)); pay[3] = farm_my_hdg;
 	if (has_gps) {
 		uint32_t la = (uint32_t)lat_e5, lo = (uint32_t)lon_e5;
 		pay[4] = (uint8_t)(la >> 24); pay[5] = (uint8_t)(la >> 16); pay[6] = (uint8_t)(la >> 8); pay[7] = (uint8_t)la;
@@ -1657,7 +2002,7 @@ int dmr_send_range(uint32_t tx_hz, int power, uint32_t src, uint32_t dst, int is
 	uint8_t pkt[26], pay[16], mac[2];
 	memset(pay, 0, sizeof pay);
 	uint32_t nonce = farm_next_nonce();
-	pay[0] = seq; pay[1] = dist_idx; pay[2] = half_deg; pay[3] = (uint8_t)(has_gps ? 1 : 0);
+	pay[0] = seq; pay[1] = dist_idx; pay[2] = half_deg; pay[3] = (uint8_t)((has_gps ? 1 : 0) | gps_suspect_bit(has_gps));
 	pay[4] = (uint8_t)(bearing_deg >> 8); pay[5] = (uint8_t)bearing_deg;
 	if (has_gps) {
 		uint32_t la = (uint32_t)lat_e5, lo = (uint32_t)lon_e5;
@@ -1672,8 +2017,305 @@ int dmr_send_range(uint32_t tx_hz, int power, uint32_t src, uint32_t dst, int is
 	pkt[24] = mac[0]; pkt[25] = mac[1];
 	return send_udp_pre(tx_hz, power, is_group ? 0xFFFFFFu : dst, is_group ? 1 : 0, src, 4002, pkt, 26, is_group ? 16 : 8);
 }
+
+int dmr_send_mesh_relay_ex(uint32_t tx_hz, int power, uint32_t my_id, uint32_t orig_src, uint32_t orig_dst,
+                           int is_group, uint32_t msg_id, uint8_t hops_left, uint32_t relay_id,
+                           const uint8_t *inner, uint8_t inner_len)
+{
+	if (!my_id || !orig_src || !inner || !inner_len || inner_len > FARM_MESH_MAX_INNER) return 0;
+	uint8_t pkt[19 + FARM_MESH_MAX_INNER];
+	pkt[0] = 'W'; pkt[1] = 'X'; pkt[2] = 'M';
+	pkt[3] = (uint8_t)((is_group ? 4u : 0u) | (relay_id ? 8u : 0u));
+	pkt[4] = hops_left;
+	pkt[5] = (uint8_t)(orig_src >> 16); pkt[6] = (uint8_t)(orig_src >> 8); pkt[7] = (uint8_t)orig_src;
+	pkt[8] = (uint8_t)(orig_dst >> 16); pkt[9] = (uint8_t)(orig_dst >> 8); pkt[10] = (uint8_t)orig_dst;
+	pkt[11] = (uint8_t)(msg_id >> 24); pkt[12] = (uint8_t)(msg_id >> 16);
+	pkt[13] = (uint8_t)(msg_id >> 8);  pkt[14] = (uint8_t)msg_id;
+	pkt[15] = inner_len;
+	memcpy(pkt + 16, inner, inner_len);
+	int total = 16 + inner_len;
+	if (relay_id) {
+		pkt[total++] = (uint8_t)(relay_id >> 16);
+		pkt[total++] = (uint8_t)(relay_id >> 8);
+		pkt[total++] = (uint8_t)relay_id;
+	}
+	return send_udp_pre(tx_hz, power, 0xFFFFFFu, 1, my_id, 4002, pkt, total, 8);
+}
+
+int dmr_send_mesh_relay(uint32_t tx_hz, int power, uint32_t my_id, uint32_t orig_src, uint32_t orig_dst,
+                        int is_group, uint32_t msg_id, uint8_t hops_left, const uint8_t *inner, uint8_t inner_len)
+{
+	return dmr_send_mesh_relay_ex(tx_hz, power, my_id, orig_src, orig_dst, is_group, msg_id, hops_left, 0, inner, inner_len);
+}
+
+int dmr_send_mesh_receipt_ex(uint32_t tx_hz, int power, uint32_t my_id, uint32_t dst, uint32_t msg_id,
+                             uint8_t hops, uint8_t via_slot)
+{
+	if (!my_id || !dst) return 0;
+	uint8_t pkt[18], pay[8], mac[2];
+	uint32_t nonce = farm_next_nonce();
+	uint8_t flags = 2u;
+	pay[0] = (uint8_t)(msg_id >> 24); pay[1] = (uint8_t)(msg_id >> 16);
+	pay[2] = (uint8_t)(msg_id >> 8);  pay[3] = (uint8_t)msg_id;
+	pay[4] = (uint8_t)(dst >> 16); pay[5] = (uint8_t)(dst >> 8); pay[6] = (uint8_t)dst;
+	pay[7] = (uint8_t)((hops & 0x0Fu) | ((via_slot & 0x0Fu) << 4));
+	if (crypt_farm_seal(my_id, nonce, flags, pay, 8, mac)) flags |= 1u;
+	pkt[0] = 'W'; pkt[1] = 'X'; pkt[2] = 'M'; pkt[3] = flags;
+	pkt[4] = (uint8_t)(nonce >> 24); pkt[5] = (uint8_t)(nonce >> 16);
+	pkt[6] = (uint8_t)(nonce >> 8);  pkt[7] = (uint8_t)nonce;
+	memcpy(pkt + 8, pay, 8);
+	pkt[16] = mac[0]; pkt[17] = mac[1];
+	return send_udp_pre(tx_hz, power, 0xFFFFFFu, 1, my_id, 4002, pkt, 18, 6);
+}
+
+int dmr_send_mesh_receipt(uint32_t tx_hz, int power, uint32_t my_id, uint32_t dst, uint32_t msg_id, uint8_t hops)
+{
+	return dmr_send_mesh_receipt_ex(tx_hz, power, my_id, dst, msg_id, hops, 0);
+}
+
+int dmr_send_nbr_beacon(uint32_t tx_hz, int power, uint32_t src, uint8_t batt_pct, int is_parked,
+                        const int8_t peer_rssi[5])
+{
+	if (!src) return 0;
+	uint8_t pkt[18], pay[8], mac[2];
+	uint32_t nonce = farm_next_nonce();
+	uint8_t flags = 0;
+	pay[0] = batt_pct;
+	pay[1] = (uint8_t)(is_parked & 3u);	// 0=none, 1=Parked, 2=Base
+	for (int i = 0; i < 5; i++) pay[2 + i] = peer_rssi ? (uint8_t)peer_rssi[i] : 0u;
+	pay[7] = 0;
+	if (!crypt_farm_seal(src, nonce, flags, pay, 8, mac)) return 0;
+	flags |= 1u;
+	pkt[0] = 'W'; pkt[1] = 'X'; pkt[2] = 'N'; pkt[3] = flags;
+	pkt[4] = (uint8_t)(nonce >> 24); pkt[5] = (uint8_t)(nonce >> 16);
+	pkt[6] = (uint8_t)(nonce >> 8);  pkt[7] = (uint8_t)nonce;
+	memcpy(pkt + 8, pay, 8);
+	pkt[16] = mac[0]; pkt[17] = mac[1];
+	return send_udp_pre(tx_hz, power, 0xFFFFFFu, 1, src, 4002, pkt, 18, 6);
+}
+
+int dmr_send_rally(uint32_t tx_hz, int power, uint32_t src, uint32_t dst, int is_group, uint8_t sub,
+                   uint8_t seq, uint8_t wp_idx, uint8_t countdown_min, int32_t lat_e5, int32_t lon_e5)
+{
+	if (!src) return 0;
+	uint8_t pkt[22], pay[12], mac[2];
+	uint32_t nonce = farm_next_nonce();
+	uint8_t flags = (uint8_t)((sub >= 2 && sub <= 4) ? 2u : 0u);
+	pay[0] = sub; pay[1] = seq; pay[2] = wp_idx; pay[3] = countdown_min;
+	pay[4] = (uint8_t)((uint32_t)lat_e5 >> 24); pay[5] = (uint8_t)((uint32_t)lat_e5 >> 16);
+	pay[6] = (uint8_t)((uint32_t)lat_e5 >> 8);  pay[7] = (uint8_t)lat_e5;
+	pay[8] = (uint8_t)((uint32_t)lon_e5 >> 24); pay[9] = (uint8_t)((uint32_t)lon_e5 >> 16);
+	pay[10] = (uint8_t)((uint32_t)lon_e5 >> 8); pay[11] = (uint8_t)lon_e5;
+	if (!crypt_farm_seal(src, nonce, flags, pay, 12, mac)) return 0;
+	flags |= 1u;
+	pkt[0] = 'W'; pkt[1] = 'X'; pkt[2] = 'V'; pkt[3] = flags;
+	pkt[4] = (uint8_t)(nonce >> 24); pkt[5] = (uint8_t)(nonce >> 16);
+	pkt[6] = (uint8_t)(nonce >> 8);  pkt[7] = (uint8_t)nonce;
+	memcpy(pkt + 8, pay, 12);
+	pkt[20] = mac[0]; pkt[21] = mac[1];
+	if (!is_group && dst && sub == 1) farm_rel_start(dst, nonce, 0, pkt, 22, board_ticks() / TICK_MS);
+	return send_udp_pre(tx_hz, power, is_group ? 0xFFFFFFu : dst, is_group ? 1 : 0, src, 4002, pkt, 22, (sub >= 2 && sub <= 4) ? 6 : 10);
+}
+
+int dmr_send_sec_cmd(uint32_t tx_hz, int power, uint32_t src, uint32_t target_id, int is_group,
+                     uint8_t action, uint32_t ctr, const uint8_t mac4[4])
+{
+	if (!src || !mac4) return 0;
+	uint8_t pkt[22], pay[12], mac[2];
+	uint32_t nonce = farm_next_nonce();
+	uint8_t flags = (uint8_t)(action == FARM_SEC_ACT_ACK ? 2u : 0u);
+	pay[0] = action;
+	pay[1] = (uint8_t)(target_id >> 16); pay[2] = (uint8_t)(target_id >> 8); pay[3] = (uint8_t)target_id;
+	pay[4] = (uint8_t)(ctr >> 24); pay[5] = (uint8_t)(ctr >> 16);
+	pay[6] = (uint8_t)(ctr >> 8);  pay[7] = (uint8_t)ctr;
+	memcpy(pay + 8, mac4, 4);
+	if (!crypt_farm_seal(src, nonce, flags, pay, 12, mac)) return 0;
+	flags |= 1u;
+	pkt[0] = 'W'; pkt[1] = 'X'; pkt[2] = 'Z'; pkt[3] = flags;
+	pkt[4] = (uint8_t)(nonce >> 24); pkt[5] = (uint8_t)(nonce >> 16);
+	pkt[6] = (uint8_t)(nonce >> 8);  pkt[7] = (uint8_t)nonce;
+	memcpy(pkt + 8, pay, 12);
+	pkt[20] = mac[0]; pkt[21] = mac[1];
+	uint32_t dst = is_group ? 0xFFFFFFu : target_id;
+	if (!is_group && dst && action != FARM_SEC_ACT_ACK) farm_rel_start(dst, nonce, 0, pkt, 22, board_ticks() / TICK_MS);
+	return send_udp_pre(tx_hz, power, dst, is_group ? 1 : 0, src, 4002, pkt, 22, action == FARM_SEC_ACT_ACK ? 6 : 12);
+}
+
+int dmr_send_wx_alert(uint32_t tx_hz, int power, uint32_t src, uint8_t seq, uint8_t noaa_idx)
+{
+	if (!src) return 0;
+	uint8_t pkt[14], pay[4], mac[2];
+	uint32_t nonce = farm_next_nonce();
+	uint8_t flags = 0;
+	pay[0] = seq; pay[1] = noaa_idx; pay[2] = 0; pay[3] = 0;
+	if (!crypt_farm_seal(src, nonce, flags, pay, 4, mac)) return 0;
+	flags |= 1u;
+	pkt[0] = 'W'; pkt[1] = 'X'; pkt[2] = 'E'; pkt[3] = flags;
+	pkt[4] = (uint8_t)(nonce >> 24); pkt[5] = (uint8_t)(nonce >> 16);
+	pkt[6] = (uint8_t)(nonce >> 8);  pkt[7] = (uint8_t)nonce;
+	memcpy(pkt + 8, pay, 4);
+	pkt[12] = mac[0]; pkt[13] = mac[1];
+	return send_udp_pre(tx_hz, power, 0xFFFFFFu, 1, src, 4002, pkt, 14, 10);
+}
+
+int dmr_take_sec_wipe_due(void)
+{
+	if (!dmr_sec_wipe_due) return 0;
+	dmr_sec_wipe_due = 0;
+	return 1;
+}
+
+int dmr_send_godark(uint32_t tx_hz, int power, uint32_t src, uint8_t seq, int go_light, int silent, int is_ack, uint32_t dst)
+{
+	if (!src) return 0;
+	uint8_t pkt[14], pay[4], mac[2];
+	uint32_t nonce = farm_next_nonce();
+	uint8_t flags = (uint8_t)((is_ack ? 2u : 0u) | (go_light ? 4u : 0u) | (silent ? 8u : 0u));
+	pay[0] = seq; pay[1] = (uint8_t)(go_light ? 1u : 0u); pay[2] = 0; pay[3] = 0;
+	if (crypt_farm_seal(src, nonce, flags, pay, 4, mac)) flags |= 1u;
+	pkt[0] = 'W'; pkt[1] = 'X'; pkt[2] = 'G'; pkt[3] = flags;
+	pkt[4] = (uint8_t)(nonce >> 24); pkt[5] = (uint8_t)(nonce >> 16);
+	pkt[6] = (uint8_t)(nonce >> 8);  pkt[7] = (uint8_t)nonce;
+	memcpy(pkt + 8, pay, 4);
+	pkt[12] = mac[0]; pkt[13] = mac[1];
+	return send_udp_pre(tx_hz, power, is_ack ? dst : 0xFFFFFFu, is_ack ? 0 : 1, src, 4002, pkt, 14, is_ack ? 6 : 12);
+}
+
+int dmr_send_rekey_offer(uint32_t tx_hz, int power, uint32_t src, uint32_t dst, uint8_t sess, uint8_t slot, uint8_t kid,
+                         const uint8_t kcv[3], const uint8_t key[32])
+{
+	if (!src || !dst || !kcv || !key) return 0;
+	uint8_t pkt[49], pay[39], mac[2];
+	uint32_t nonce = farm_next_nonce();
+	uint8_t flags = 0;
+	pay[0] = 1u; pay[1] = sess; pay[2] = slot; pay[3] = kid;
+	memcpy(pay + 4, kcv, 3);
+	memcpy(pay + 7, key, 32);
+	if (!crypt_farm_seal(src, nonce, flags, pay, 39, mac)) return 0;
+	flags |= 1u;
+	pkt[0] = 'W'; pkt[1] = 'X'; pkt[2] = 'K'; pkt[3] = flags;
+	pkt[4] = (uint8_t)(nonce >> 24); pkt[5] = (uint8_t)(nonce >> 16);
+	pkt[6] = (uint8_t)(nonce >> 8);  pkt[7] = (uint8_t)nonce;
+	memcpy(pkt + 8, pay, 39);
+	pkt[47] = mac[0]; pkt[48] = mac[1];
+	farm_mesh_track_sent(dst, nonce);
+	return send_udp_pre(tx_hz, power, dst, 0, src, 4002, pkt, 49, 12);
+}
+
+int dmr_send_rekey_ack(uint32_t tx_hz, int power, uint32_t src, uint32_t dst, uint8_t sess, uint8_t slot, uint8_t kid, const uint8_t kcv[2])
+{
+	if (!src || !dst || !kcv) return 0;
+	uint8_t pkt[16], pay[6], mac[2];
+	uint32_t nonce = farm_next_nonce();
+	uint8_t flags = 2u;
+	pay[0] = 2u; pay[1] = sess; pay[2] = slot; pay[3] = kid; pay[4] = kcv[0]; pay[5] = kcv[1];
+	if (!crypt_farm_seal(src, nonce, flags, pay, 6, mac)) return 0;
+	flags |= 1u;
+	pkt[0] = 'W'; pkt[1] = 'X'; pkt[2] = 'K'; pkt[3] = flags;
+	pkt[4] = (uint8_t)(nonce >> 24); pkt[5] = (uint8_t)(nonce >> 16);
+	pkt[6] = (uint8_t)(nonce >> 8);  pkt[7] = (uint8_t)nonce;
+	memcpy(pkt + 8, pay, 6);
+	pkt[14] = mac[0]; pkt[15] = mac[1];
+	return send_udp_pre(tx_hz, power, dst, 0, src, 4002, pkt, 16, 8);
+}
+
+int dmr_send_rekey_commit(uint32_t tx_hz, int power, uint32_t src, uint8_t sess, uint8_t slot, uint8_t kid, uint8_t delay_s, const uint8_t kcv[3])
+{
+	if (!src || !kcv) return 0;
+	uint8_t pkt[18], pay[8], mac[2];
+	uint32_t nonce = farm_next_nonce();
+	uint8_t flags = 0;
+	pay[0] = 3u; pay[1] = sess; pay[2] = slot; pay[3] = kid; pay[4] = delay_s;
+	memcpy(pay + 5, kcv, 3);
+	if (!crypt_farm_seal(src, nonce, flags, pay, 8, mac)) return 0;
+	flags |= 1u;
+	pkt[0] = 'W'; pkt[1] = 'X'; pkt[2] = 'K'; pkt[3] = flags;
+	pkt[4] = (uint8_t)(nonce >> 24); pkt[5] = (uint8_t)(nonce >> 16);
+	pkt[6] = (uint8_t)(nonce >> 8);  pkt[7] = (uint8_t)nonce;
+	memcpy(pkt + 8, pay, 8);
+	pkt[16] = mac[0]; pkt[17] = mac[1];
+	return send_udp_pre(tx_hz, power, 0xFFFFFFu, 1, src, 4002, pkt, 18, 12);
+}
+
+int dmr_send_rekey_abort(uint32_t tx_hz, int power, uint32_t src, uint8_t sess)
+{
+	if (!src) return 0;
+	uint8_t pkt[12], pay[2], mac[2];
+	uint32_t nonce = farm_next_nonce();
+	uint8_t flags = 0;
+	pay[0] = 4u; pay[1] = sess;
+	if (!crypt_farm_seal(src, nonce, flags, pay, 2, mac)) return 0;
+	flags |= 1u;
+	pkt[0] = 'W'; pkt[1] = 'X'; pkt[2] = 'K'; pkt[3] = flags;
+	pkt[4] = (uint8_t)(nonce >> 24); pkt[5] = (uint8_t)(nonce >> 16);
+	pkt[6] = (uint8_t)(nonce >> 8);  pkt[7] = (uint8_t)nonce;
+	memcpy(pkt + 8, pay, 2);
+	pkt[10] = mac[0]; pkt[11] = mac[1];
+	return send_udp_pre(tx_hz, power, 0xFFFFFFu, 1, src, 4002, pkt, 12, 10);
+}
+
+int dmr_tx_vrelay_start(uint32_t tx_hz, int power, uint32_t dst, int group, uint32_t src)
+{
+	if (!active || txing || rf.section == '-' || !tx_policy_ok(tx_hz, 1)) return 0;
+	spk_on(0);
+	rf_dmr_tx_setup(tx_hz, power);
+	tx_lc[0] = group ? 0x00 : 0x03; tx_lc[1] = 0;
+	tx_lc[2] = 0x08;	// 1.8-homestead18: Voice Relay loop-prevention marker bit in LC service options
+	if (crypt_tx_on()) { tx_lc[1] = 0x10; tx_lc[2] |= 0x40; }
+	tx_pi = crypt_tx_on() && crypt_tx_begin(board_ticks() ^ src << 8, tx_pihdr, dst); tx_sf = 0;
+	tas_build();
+	ambe_decode(silence, silence_bits);
+	tx_lc[3] = (uint8_t)(dst >> 16); tx_lc[4] = (uint8_t)(dst >> 8); tx_lc[5] = (uint8_t)dst;
+	tx_lc[6] = (uint8_t)(src >> 16); tx_lc[7] = (uint8_t)(src >> 8); tx_lc[8] = (uint8_t)src;
+	tq_head = tq_tail = 0; mic_head = mic_tail = 0;
+	tx_state = T_HDR1; tx_n = 0; parity = 0; tx_want_end = 0;
+	want_ts_tx = want_ts ? want_ts : 1; tx_failed = 0; wake_try = 0; data_mode = 0;
+	vrelay_txing = 1;
+	uint32_t p = irq_off();
+	C7(0x400) = 0xC3;
+	C7(0x408) = 0;
+	txing = 1; txk_t = board_ticks(); txk_try = 0;
+	irq_restore(p);
+	return 1;
+}
+
 int dmr_farm_reply_poll(uint32_t tx_hz, int power, int allowed, int has_gps, int32_t lat_e5, int32_t lon_e5)
 {
+	int pos_fixed = !has_gps && farm_fixed_pos_apply(has_gps, &lat_e5, &lon_e5);	if (pos_fixed) has_gps = 1;	// 1.8-homestead19d
+	if (!allowed || !active || txing || dmr_call.active || !dmr_my_id) return 0;
+	uint32_t now0 = board_ticks();
+	if (gd_ack_to && now0 - gd_ack_at >= 220u * TICK_MS) {
+		uint32_t to = gd_ack_to; uint8_t seq = gd_ack_seq, gl = gd_ack_light;
+		gd_ack_to = 0;
+		int ok = dmr_send_godark(tx_hz, power, dmr_my_id, seq, gl, 0, 1, to);
+		if (ok) { gd_ack_last_t = now0; gd_ack_sent = 1; }
+		if (!gl) farm_godark_after_ack_tx();
+		return ok;
+	}
+	if (!farm_emcon_is_on() && rk_ack_to && now0 - rk_ack_at >= 240u * TICK_MS) {
+		uint32_t to = rk_ack_to; uint8_t ss = rk_ack_sess, sl = rk_ack_slot, kd = rk_ack_kid;
+		uint8_t k2[2] = { rk_ack_kcv[0], rk_ack_kcv[1] };
+		rk_ack_to = 0;
+		return dmr_send_rekey_ack(tx_hz, power, dmr_my_id, to, ss, sl, kd, k2);
+	}
+	if (!farm_emcon_is_on() && sec_ack_to && now0 - sec_ack_at >= 200u * TICK_MS) {
+		uint32_t to = sec_ack_to, ctr = sec_ack_ctr; uint8_t act = sec_ack_act, do_w = sec_ack_wipe;
+		uint8_t z4[4] = { act, 0, 0, 0 };
+		sec_ack_to = 0; sec_ack_wipe = 0;
+		int ok = dmr_send_sec_cmd(tx_hz, power, dmr_my_id, to, 0, FARM_SEC_ACT_ACK, ctr, z4);
+		if (do_w) dmr_sec_wipe_due = 1;
+		return ok;
+	}
+	if (!farm_emcon_is_on() && rally_ack_to && now0 - rally_ack_at >= 230u * TICK_MS) {
+		uint32_t to = rally_ack_to; uint8_t sq = rally_ack_seq;
+		rally_ack_to = 0;
+		return dmr_send_rally(tx_hz, power, dmr_my_id, to, 0, 2u, sq, 0, 0, 0, 0);
+	}
+	if (!farm_emcon_is_on() && mesh_rcpt_to && now0 - mesh_rcpt_at >= 320u * TICK_MS) {
+		uint32_t to = mesh_rcpt_to, mid = mesh_rcpt_id; uint8_t vs = mesh_rcpt_via;
+		mesh_rcpt_to = 0; mesh_rcpt_via = 0;
+		return dmr_send_mesh_receipt_ex(tx_hz, power, dmr_my_id, to, mid, farm_mesh_get_hops(), vs);
+	}
 	uint32_t now = board_ticks();
 	if (farm_emcon_is_on()) { stat_ack_to = 0; link_ack_to = 0; wp_ack_to = 0; hom_ack_to = 0; move_ack_to = 0; return 0; }
 	if (move_ack_to && (!allowed || !dmr_my_id || now - move_ack_at > 3000u * TICK_MS)) move_ack_to = 0;
@@ -1698,7 +2340,7 @@ int dmr_farm_reply_poll(uint32_t tx_hz, int power, int allowed, int has_gps, int
 			uint8_t pkt[25], pay[14], mac[2];
 			memset(pay, 0, sizeof pay);
 			pay[0] = seq; pay[1] = (uint8_t)rssi;
-			pay[2] = (uint8_t)((has_gps ? 1 : 0) | 2 | (farm_my_batt != 0xFF ? 4 : 0));
+			pay[2] = (uint8_t)((has_gps ? 1 : 0) | 2 | (farm_my_batt != 0xFF ? 4 : 0) | (pos_fixed ? FARM_POS_FIXED : 0) | (pos_fixed ? 0 : gps_suspect_bit(has_gps)));
 			if (has_gps) {
 				uint32_t la = (uint32_t)lat_e5, lo = (uint32_t)lon_e5;
 				pay[3] = (uint8_t)(la >> 24); pay[4] = (uint8_t)(la >> 16); pay[5] = (uint8_t)(la >> 8); pay[6] = (uint8_t)la;
@@ -1716,7 +2358,7 @@ int dmr_farm_reply_poll(uint32_t tx_hz, int power, int allowed, int has_gps, int
 			uint8_t pkt[18];
 			pkt[0] = 'W'; pkt[1] = 'X'; pkt[2] = 'L';
 			pkt[3] = 2; pkt[4] = seq; pkt[5] = (uint8_t)rssi;
-			pkt[6] = (uint8_t)((has_gps ? 1 : 0) | 2 | (farm_my_batt != 0xFF ? 4 : 0));
+			pkt[6] = (uint8_t)((has_gps ? 1 : 0) | 2 | (farm_my_batt != 0xFF ? 4 : 0) | (pos_fixed ? FARM_POS_FIXED : 0) | (pos_fixed ? 0 : gps_suspect_bit(has_gps)));
 			int len = 7;
 			if (has_gps) {
 				uint32_t la = (uint32_t)lat_e5, lo = (uint32_t)lon_e5;
@@ -1737,7 +2379,7 @@ int dmr_farm_reply_poll(uint32_t tx_hz, int power, int allowed, int has_gps, int
 		hom_ack_to = 0;
 		uint8_t pkt[22], pay[12], mac[2];
 		memset(pay, 0, sizeof pay);
-		pay[0] = seq; pay[1] = (uint8_t)(has_gps ? 1 : 0);
+		pay[0] = seq; pay[1] = (uint8_t)((has_gps ? 1 : 0) | (pos_fixed ? 2 : 0) | (pos_fixed ? 0 : gps_suspect_bit(has_gps)));	// 1.8-homestead19d: bit 1 = fixed position
 		if (has_gps) {
 			uint32_t la = (uint32_t)lat_e5, lo = (uint32_t)lon_e5;
 			pay[2] = (uint8_t)(la >> 24); pay[3] = (uint8_t)(la >> 16); pay[4] = (uint8_t)(la >> 8); pay[5] = (uint8_t)la;
@@ -1759,7 +2401,7 @@ int dmr_farm_reply_poll(uint32_t tx_hz, int power, int allowed, int has_gps, int
 		stat_ack_to = 0;
 		uint8_t pkt[16];
 		pkt[0] = 'W'; pkt[1] = 'X'; pkt[2] = 'S';
-		pkt[3] = code; pkt[4] = seq; pkt[5] = (uint8_t)((has_gps ? 1 : 0) | 2);
+		pkt[3] = code; pkt[4] = seq; pkt[5] = (uint8_t)((has_gps ? 1 : 0) | 2 | (pos_fixed ? FARM_POS_FIXED : 0) | (pos_fixed ? 0 : gps_suspect_bit(has_gps)));
 		int len = 6;
 		if (has_gps) {
 			uint32_t la = (uint32_t)lat_e5, lo = (uint32_t)lon_e5;
@@ -1922,12 +2564,59 @@ static void b_watch(void)
 		irq_restore(p);
 	}
 }
+// PR #294: damaged and missing voice frames, as the other digital modes have it (conceal.h): the last good frame again,
+// up to three in a row, then silence. After the decryption, so a repeat is the voice and not another frame's key stream.
+// Speaker only: the Voice Replay / Voice Relay store keeps the frames as they came off the air.
+static conceal_t dmr_conceal;
+static uint8_t vfill;			// bursts filled in since the last one that came
+static void play_bits(uint8_t bits[49], int r, int e0)
+{
+	static int16_t pcm[CODEC_FRAME];
+	if (conceal_ambe(&dmr_conceal, bits, r, e0) == CONCEAL_MUTE) memset(pcm, 0, sizeof pcm);
+	else codec_decode(bits, pcm);
+	voice_out(pcm);
+}
+static void fc_poll(void)
+{
+	if (!fc_rxready) return;
+	if (farm_check_opts && !(farm_check_opts() & 0x20) && radio_fc_find) {
+		uint8_t t[FC_TRAIL]; memset(t, 0, sizeof t); memcpy(t, fc_rxq, 9);
+		fc_chan_t c;
+		int found = radio_fc_find(t[0], &c);
+		fc_record(fc_rxpeer, t[0], fc_compare(found ? &c : 0, t));
+	}
+	fc_rxready = 0;
+}
 void dmr_poll(void)
 {
+	fc_poll();
 	if (!active) return;
 	(void)dmr_data_busy();
 	sys_stuck_check();
 	if (dd_c && board_ticks() - dd_t > 10000u * TICK_MS) dd_c = 0;	// 1.5 (the tick count comes round in 51 s)
+	if (vrelay_txing) {
+		if (!txing) { vrelay_txing = 0; farm_vrelay_tx_done(); }
+		else {
+			uint8_t f9[9], bits[49];
+			while ((uint32_t)(tq_head - tq_tail) < TQ - 2u) {
+				if (!farm_vrelay_tx_next(f9)) {
+					if (tq_head == tq_tail) {
+						vrelay_txing = 0;
+						dmr_tx(0, 0, 0, 0, 0, 0);
+						farm_vrelay_tx_done();
+						return;
+					}
+					break;
+				}
+				ambe_decode(f9, bits);
+				uint8_t *q = tq[tq_head % TQ]; memset(q, 0, 9);
+				for (int i = 0; i < 49; i++) if (bits[i]) q[i >> 3] |= (uint8_t)(0x80 >> (i & 7));
+				WX_SYNC(); tq_head++;
+			}
+			tx_watch();
+			return;
+		}
+	}
 	if (txing) {					// encode whole 20 ms frames as the mic delivers them
 		if (farm_replay_playing()) { farm_replay_abort(); voice_stop(); }
 		while (mic_head - mic_tail >= CODEC_FRAME && tq_head - tq_tail < TQ) {
@@ -1956,27 +2645,32 @@ void dmr_poll(void)
 		if (dmr_call.seq != replay_last_seq) {
 			replay_last_seq = dmr_call.seq;
 			farm_replay_rx_start(dmr_call.src, board_ticks() / TICK_MS);
+			farm_vrelay_on_call_start(dmr_call.src, dmr_call.dst, dmr_call.group,
+			                          crypt_rx_state() == 1, rx_lc_relayed, enc_farm_ch(), dmr_my_id);
+			if (crypt_rx_state() == 1 && crypt_rx_matched_slot() == 2) dmr_key_adopted_flag = 1;
 		}
 		const uint8_t *b = vq[vq_tail % VQ];
 		int burst = vqb[vq_tail % VQ];
 		for (int f = 0; f < 3; f++) {
 			static uint8_t bits[49];
-			static int16_t pcm[CODEC_FRAME];
-			if (ambe_decode(b + 9 * f, bits) < 0) dmr_stats.bad_frames++;
-			if (!crypt_rx_frame(bits, burst, f)) memset(pcm, 0, sizeof pcm);	// encrypted without our key: quiet
-			else {
+			int e0 = 0, r = ambe_decode_e0(b + 9 * f, bits, &e0);	// PR #294
+			if (r < 0) dmr_stats.bad_frames++;
+			if (!crypt_rx_frame(bits, burst, f)) {			// encrypted without our key: quiet
+				static const int16_t quiet[CODEC_FRAME];
+				conceal_reset(&dmr_conceal);
+				voice_out(quiet);
+			} else {
 				if (crypt_rx_state() == 1) {
 					uint8_t f9[9];
-					ambe_encode(bits, f9);
+					ambe_encode(bits, f9);		// stored before the repair, so the store keeps what came
 					farm_replay_rx_frame(f9);
 				} else {
 					farm_replay_rx_frame(b + 9 * f);
 				}
-				codec_decode(bits, pcm);
+				play_bits(bits, r, e0);
 			}
-			voice_out(pcm);
 		}
-		WX_SYNC(); vq_tail++;			// (read before it is given back)
+		WX_SYNC(); vq_tail++; vfill = 0;	// (read before it is given back)
 		playing = 1;
 	}
 	// 1.8-homestead14: non-disruptive idle RSSI sample on classic section A (section B uses b_watch)
@@ -1999,10 +2693,21 @@ void dmr_poll(void)
 	if (now - lv > 2000u * TICK_MS) { lv = now - 2000u * TICK_MS; last_voice_t = lv; }	// 1.1.3: never older than 2 s (the
 	if (now - lb > 2000u * TICK_MS) { lb = now - 2000u * TICK_MS; last_burst_t = lb; }	// count wraps every 51 s: read as new)
 	// 1.1.3: a call is over one second after its last voice burst (or its LC, with no voice yet), whatever else the slot
-	if (dmr_call.active && now - lv > 1000u * TICK_MS) { dmr_call.active = 0; crypt_rx_new(0); voice_slot = -1; }
+	if (dmr_call.active && now - lv > 1000u * TICK_MS) { dmr_call.active = 0; crypt_rx_new(0); voice_slot = -1; farm_vrelay_on_call_end(); }
 	if (!txing && following && now - lb > 390u * TICK_MS) rx_restart();
 	else if (!txing && !following && stale_armed && now - stale_t > 600u * TICK_MS) { dmr_diag.stale++; rx_restart(); }
 	irq_restore(p);
+	// PR #294: a burst 20 ms overdue in a call: its three frames filled in (repeat, then silence), two bursts at most.
+	// Not while a local Voice Replay plays, and not for a filtered group
+	if (vq_head == vq_tail && !dmr_call.filtered && !farm_replay_playing()) {
+		if (dmr_call.active) {
+			if (vfill < 2 && dmr_conceal.have && now - lv > (80u + 60u * vfill) * TICK_MS && voice_room_frames(3)) {
+				static uint8_t bits[49];
+				vfill++;
+				for (int f = 0; f < 3; f++) play_bits(bits, -1, -1);
+			}
+		} else if (now - lv > 200u * TICK_MS) conceal_reset(&dmr_conceal);	// the next call starts with nothing to repeat
+	}
 	b_watch();
 }
 void dmr_bset_set(int s)

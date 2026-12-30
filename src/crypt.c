@@ -110,8 +110,37 @@ void crypt_set(int t, uint16_t bk, uint8_t id, const uint8_t k[32], int tx)
 }
 int crypt_type(void) { return type; }
 void crypt_set_chan_lock(int lock) { chan_lock = lock >= 0 && lock <= 2 ? lock : 0; }
+int crypt_tx_default(void) { return txon; }
 int crypt_chan_lock(void) { return chan_lock; }
 int crypt_tx_on(void) { return chan_lock == 2 ? 0 : chan_lock == 1 ? (type != PRIV_OFF) : txon; }
+uint8_t crypt_key_id(void) { return kid; }
+
+// 1.8-homestead18: Previous (grace-window) and Next (OTA staged) RX keys
+static uint8_t prev_key_buf[32], next_key_buf[32];
+static uint8_t prev_kid_val, next_kid_val;
+static uint8_t prev_key_on, next_key_on;
+static uint8_t rx_key_slot;	// 0=active, 1=prev, 2=next
+
+void crypt_set_prev(uint8_t pkid, const uint8_t pk[32], int active)
+{
+	prev_key_on = (uint8_t)(active && pk ? 1 : 0);
+	prev_kid_val = pkid;
+	if (prev_key_on) memcpy(prev_key_buf, pk, 32);
+	else memset(prev_key_buf, 0, 32);
+}
+void crypt_set_next(uint8_t nkid, const uint8_t nk[32], int active)
+{
+	next_key_on = (uint8_t)(active && nk ? 1 : 0);
+	next_kid_val = nkid;
+	if (next_key_on) memcpy(next_key_buf, nk, 32);
+	else memset(next_key_buf, 0, 32);
+}
+int crypt_rx_matched_slot(void) { return (int)rx_key_slot; }
+static void restore_active_aes(void)
+{
+	if (type == PRIV_AES128) aes_init(key, 128);
+	else if (type == PRIV_AES256) aes_init(key, 256);
+}
 
 // ---- the MI sequence and the superframe keystream (126 bytes, 7 a frame) ----
 static uint32_t mi_next(uint32_t m)
@@ -172,33 +201,72 @@ static int silent_or_zero(const uint8_t *b)	// Anytone leaves silence (and zeroe
 // ---- receive ----
 static int rx_priv, rx_pi, rx_ok, rx_sf, ks_sf = -1;
 static uint32_t rx_mi, ms_a; static int have_a;
+// 1.8-homestead19d: AES fade-at-start rescue. The PI header's arrival time; the first burst A heard was always taken as
+// superframe 0, so when the first voice burst(s) were lost in a fade every later block decrypted with the wrong
+// superframe's keystream and the whole call was noise.
+static uint32_t ms_pi; static int have_pi_t;
+void crypt_rx_pi_time(uint32_t ms) { ms_pi = ms; have_pi_t = 1; }
+// superframes from the PI header to the voice burst heard `since` ms after it: burst k (A=0..F=5) of superframe n comes
+// about PI_TO_A + 60*k + 360*n ms after the PI header. -1: implausible (a late PI in a call joined late, or no timing)
+#define CRYPT_PI_TO_A_MS 60
+static int sf_from_pi(uint32_t since, int k)
+{
+	int32_t d = (int32_t)since - CRYPT_PI_TO_A_MS - 60 * k;
+	if (d < -90 || since > 240000u) return -1;
+	if (d < 0) d = 0;
+	return (d + 180) / 360;
+}
 void crypt_rx_call(int lc_private) { rx_priv = lc_private; }
 // 1.1.2: a voice LC header starts a new call clear (its PI header, if any, follows it): one encrypted call used to
 // leave every later clear call muted as "ENCRYPTED (no key)"
-void crypt_rx_new(int lc_private) { rx_priv = lc_private; rx_pi = 0; rx_ok = 0; rx_sf = -1; ks_sf = -1; have_a = 0; }
+void crypt_rx_new(int lc_private) { rx_priv = lc_private; rx_pi = 0; rx_ok = 0; rx_sf = -1; ks_sf = -1; have_a = 0; rx_key_slot = 0; have_pi_t = 0; }
 void crypt_rx_pi(const volatile uint8_t *pi)
 {
 	uint32_t mi = (uint32_t)pi[3] << 24 | (uint32_t)pi[4] << 16 | (uint32_t)pi[5] << 8 | pi[6];
-	rx_pi = 1; rx_mi = mi; rx_sf = -1; ks_sf = -1; have_a = 0;
+	rx_pi = 1; rx_mi = mi; rx_sf = -1; ks_sf = -1; have_a = 0; rx_key_slot = 0; have_pi_t = 0;
 	uint8_t a = pi[0];
-	rx_ok = is_mi() && pi[2] == kid && mi && ((a & 0xDF) == (alg_id() & 0xDF) || (type == PRIV_EP && a == 0x01));
+	int alg_ok = is_mi() && mi && ((a & 0xDF) == (alg_id() & 0xDF) || (type == PRIV_EP && a == 0x01));
+	if (!alg_ok) { rx_ok = 0; return; }
+	if (pi[2] == kid) { rx_ok = 1; rx_key_slot = 0; }
+	else if (prev_key_on && (type == PRIV_AES256 || type == PRIV_AES128) && pi[2] == prev_kid_val) { rx_ok = 1; rx_key_slot = 1; }
+	else if (next_key_on && (type == PRIV_AES256 || type == PRIV_AES128) && pi[2] == next_kid_val) { rx_ok = 1; rx_key_slot = 2; }
+	else rx_ok = 0;
 }
 void crypt_rx_burst_a(uint32_t ms)
 {
 	if (!rx_pi) return;
-	if (!have_a) rx_sf = 0;
-	else { uint32_t gap = ms - ms_a; int n = (int)((gap + 180) / 360); rx_sf += n < 1 ? 1 : n; }	// superframes missed in a fade
+	if (!have_a) {
+		// 1.8-homestead19d: the first burst A heard: its superframe from the time since the PI header (0 when none was stamped)
+		int n = have_pi_t ? sf_from_pi(ms - ms_pi, 0) : 0;
+		rx_sf = n < 0 ? 0 : n;
+	} else { uint32_t gap = ms - ms_a; int n = (int)((gap + 180) / 360); rx_sf += n < 1 ? 1 : n; }	// superframes missed in a fade
 	ms_a = ms; have_a = 1;
 	if (rx_sf > 4000) rx_ok = 0;
 }
 int crypt_rx_state(void) { return rx_pi ? (rx_ok ? 1 : 2) : rx_priv ? (type == PRIV_BASIC || type == PRIV_ANYTONE ? 1 : 2) : 0; }
 uint32_t crypt_rx_mi(void) { return rx_pi ? rx_mi : 0u; }
+// 1.8-homestead19d: a voice burst B-F heard (arrival time ms) before any burst A of the call: if burst A of the first
+// superframe was lost, these used to play silent until the next A, which was then taken as superframe 0. Now they are
+// placed by the time since the PI header, and that A continues from them.
+void crypt_rx_burst_v(int burst, uint32_t ms)
+{
+	if (!rx_pi || have_a || rx_sf >= 0 || !have_pi_t || burst < 2 || burst > 6) return;
+	int n = sf_from_pi(ms - ms_pi, burst - 1);
+	if (n >= 0) rx_sf = n;
+}
 int crypt_rx_frame(uint8_t bits[49], int burst, int f)
 {
 	int vi = burst >= 1 && burst <= 6 ? burst - 1 : 0, fi = vi * 3 + f;
 	if (rx_pi) {
 		if (!rx_ok || rx_sf < 0) return 0;
-		if (ks_sf != rx_sf) { uint32_t m = rx_mi; for (int i = 0; i < rx_sf; i++) m = mi_next(m); make_ks(m); ks_sf = rx_sf; }
+		if (ks_sf != rx_sf) {
+			uint32_t m = rx_mi; for (int i = 0; i < rx_sf; i++) m = mi_next(m);
+			if (rx_key_slot == 1 && prev_key_on) aes_init(prev_key_buf, type == PRIV_AES128 ? 128 : 256);
+			else if (rx_key_slot == 2 && next_key_on) aes_init(next_key_buf, type == PRIV_AES128 ? 128 : 256);
+			make_ks(m);
+			if (rx_key_slot != 0) restore_active_aes();
+			ks_sf = rx_sf;
+		}
 		xor_frame(bits, fi);
 		return 1;
 	}
@@ -345,18 +413,20 @@ static uint16_t farm_crc16(uint32_t src, uint32_t nonce, uint8_t flags, const ui
 	return c;
 }
 
-static void farm_aes_ctr(uint32_t src, uint32_t nonce, uint8_t flags, uint8_t *payload, int len)
+static void farm_aes_ctr_kid(uint32_t src, uint32_t nonce, uint8_t flags, uint8_t use_kid, uint8_t *payload, int len)
 {
-	uint8_t iv[16], ks[16];
+	uint8_t iv[16], ksb[16];
 	memset(iv, 0, sizeof iv);
 	iv[0] = 'W'; iv[1] = 'X'; iv[2] = 'F'; iv[3] = flags;
 	iv[4] = (uint8_t)(src >> 16); iv[5] = (uint8_t)(src >> 8); iv[6] = (uint8_t)src;
-	iv[7] = kid;
+	iv[7] = use_kid;
 	iv[8] = (uint8_t)(nonce >> 24); iv[9] = (uint8_t)(nonce >> 16);
 	iv[10] = (uint8_t)(nonce >> 8); iv[11] = (uint8_t)nonce;
-	iv[15] = 1;
-	aes_block(iv, ks);
-	for (int i = 0; i < len && i < 16; i++) payload[i] ^= ks[i];
+	for (int off = 0, ctr = 1; off < len; off += 16, ctr++) {
+		iv[15] = (uint8_t)ctr;
+		aes_block(iv, ksb);
+		for (int i = 0; i < 16 && off + i < len; i++) payload[off + i] ^= ksb[i];
+	}
 }
 
 static void farm_aes_mac(uint32_t src, uint32_t nonce, uint8_t flags, const uint8_t *plain, int len, uint8_t mac2[2])
@@ -370,19 +440,25 @@ static void farm_aes_mac(uint32_t src, uint32_t nonce, uint8_t flags, const uint
 	blk[8] = (uint8_t)(nonce >> 24); blk[9] = (uint8_t)(nonce >> 16);
 	blk[10] = (uint8_t)(nonce >> 8); blk[11] = (uint8_t)nonce;
 	aes_block(blk, st);
-	memset(blk, 0, sizeof blk);
-	for (int i = 0; i < len && i < 16; i++) blk[i] = plain[i] ^ st[i];
-	aes_block(blk, st);
+	int nblk = len > 0 ? (len + 15) / 16 : 1;
+	for (int b = 0; b < nblk; b++) {
+		memset(blk, 0, sizeof blk);
+		for (int i = 0; i < 16; i++) {
+			int idx = b * 16 + i;
+			blk[i] = (uint8_t)((idx < len ? plain[idx] : 0u) ^ st[i]);
+		}
+		aes_block(blk, st);
+	}
 	mac2[0] = st[0]; mac2[1] = st[1];
 }
 
 int crypt_farm_seal(uint32_t src, uint32_t nonce, uint8_t flags, uint8_t *payload, int len, uint8_t mac2[2])
 {
-	if (len < 0 || len > 16) return 0;
+	if (len < 0 || len > 48) return 0;
 	if (type == PRIV_AES256 || type == PRIV_AES128) {
 		uint8_t ef = (uint8_t)(flags | 1u);
 		farm_aes_mac(src, nonce, ef, payload, len, mac2);
-		farm_aes_ctr(src, nonce, ef, payload, len);
+		farm_aes_ctr_kid(src, nonce, ef, kid, payload, len);
 		return 1;
 	}
 	uint16_t c = farm_crc16(src, nonce, (uint8_t)(flags & ~1u), payload, len);
@@ -390,21 +466,102 @@ int crypt_farm_seal(uint32_t src, uint32_t nonce, uint8_t flags, uint8_t *payloa
 	return 0;
 }
 
-int crypt_farm_open(uint32_t src, uint32_t nonce, uint8_t flags, uint8_t *payload, int len, const uint8_t mac2[2])
+static int farm_open_try(uint32_t src, uint32_t nonce, uint8_t flags, uint8_t use_kid, uint8_t *payload, int len, const uint8_t mac2[2])
 {
-	if (len < 0 || len > 16) return 0;
+	uint8_t tmp[48], expect[2];
+	memcpy(tmp, payload, (size_t)len);
+	farm_aes_ctr_kid(src, nonce, flags, use_kid, tmp, len);
+	farm_aes_mac(src, nonce, flags, tmp, len, expect);
+	if (expect[0] != mac2[0] || expect[1] != mac2[1]) return 0;
+	memcpy(payload, tmp, (size_t)len);
+	return 1;
+}
+
+int crypt_farm_open_ex(uint32_t src, uint32_t nonce, uint8_t flags, uint8_t *payload, int len, const uint8_t mac2[2], int *used_slot_out)
+{
+	if (used_slot_out) *used_slot_out = 0;
+	if (len < 0 || len > 48) return 0;
 	if (flags & 1u) {
 		if (type != PRIV_AES256 && type != PRIV_AES128) return 0;
-		uint8_t tmp[16], expect[2];
-		memcpy(tmp, payload, (size_t)len);
-		farm_aes_ctr(src, nonce, flags, tmp, len);
-		farm_aes_mac(src, nonce, flags, tmp, len, expect);
-		if (expect[0] != mac2[0] || expect[1] != mac2[1]) return 0;
-		memcpy(payload, tmp, (size_t)len);
-		return 1;
+		if (farm_open_try(src, nonce, flags, kid, payload, len, mac2)) {
+			if (used_slot_out) *used_slot_out = 0;
+			return 1;
+		}
+		int bits = type == PRIV_AES128 ? 128 : 256;
+		if (prev_key_on) {
+			aes_init(prev_key_buf, bits);
+			int ok = farm_open_try(src, nonce, flags, prev_kid_val, payload, len, mac2);
+			restore_active_aes();
+			if (ok) { if (used_slot_out) *used_slot_out = 1; return 1; }
+		}
+		if (next_key_on) {
+			aes_init(next_key_buf, bits);
+			int ok = farm_open_try(src, nonce, flags, next_kid_val, payload, len, mac2);
+			restore_active_aes();
+			if (ok) { if (used_slot_out) *used_slot_out = 2; return 1; }
+		}
+		return 0;
 	}
 	uint16_t c = farm_crc16(src, nonce, flags, payload, len);
 	return mac2[0] == (uint8_t)(c >> 8) && mac2[1] == (uint8_t)c;
+}
+
+int crypt_farm_open(uint32_t src, uint32_t nonce, uint8_t flags, uint8_t *payload, int len, const uint8_t mac2[2])
+{
+	return crypt_farm_open_ex(src, nonce, flags, payload, len, mac2, 0);
+}
+
+// 1.8-homestead18: One-way Key Check Value (6 bytes) via AES-256(key32, "WXKCV...") — never exposes key
+void crypt_key_kcv(const uint8_t key32[32], uint8_t kcv6[6])
+{
+	uint8_t blk[16], out[16];
+	memset(blk, 0, sizeof blk);
+	blk[0] = 'W'; blk[1] = 'X'; blk[2] = 'K'; blk[3] = 'C'; blk[4] = 'V';
+	aes_init(key32, 256);
+	aes_block(blk, out);
+	restore_active_aes();
+	memcpy(kcv6, out, 6);
+}
+
+void crypt_active_fp(char out13[13])
+{
+	static const char hex[16] = "0123456789abcdef";
+	uint8_t kcv[6];
+	crypt_key_kcv(key, kcv);
+	for (int i = 0; i < 6; i++) {
+		out13[i * 2] = hex[kcv[i] >> 4];
+		out13[i * 2 + 1] = hex[kcv[i] & 0x0Fu];
+	}
+	out13[12] = 0;
+}
+
+// 1.8-homestead18: Entropy-mixed 256-bit key generation (RSSI/noise/ADC/timers/GPS jitter through AES DRBG)
+void crypt_gen_key256(uint32_t extra_mix, uint8_t out32[32])
+{
+	if (!booted) crypt_boot();
+	uint8_t e[16], c[16];
+	int had_aes = (type == PRIV_AES256 || type == PRIV_AES128);
+	if (!had_aes) {
+		uint8_t tmpk[32];
+		for (int i = 0; i < 32; i++) tmpk[i] = (uint8_t)(0x5Au ^ (uint8_t)(i * 17u) ^ (uint8_t)(board_ticks() >> (i & 15)));
+		aes_init(tmpk, 256);
+	}
+	for (int r = 0; r < 4; r++) {
+		hw_noise(e);
+		e[0] ^= (uint8_t)(extra_mix >> (r * 8));
+		e[1] ^= (uint8_t)(r + 1);
+		mix_block(drbg, e);
+		put32(e, board_ticks());
+		put32(e + 4, (uint32_t)gps.lat_e5 ^ (uint32_t)gps.lon_e5);
+		put32(e + 8, saved.dmr_id ^ (++tx_counter));
+		put32(e + 12, boot_counter ^ extra_mix);
+		mix_block(drbg, e);
+	}
+	memcpy(c, drbg, 16); c[0] ^= 0x31; aes_block(c, out32);
+	memcpy(c, drbg, 16); c[0] ^= 0x32; aes_block(c, out32 + 16);
+	// Forward secrecy: ratchet DRBG state so past key material cannot be reconstructed
+	memcpy(c, drbg, 16); c[0] ^= 0xA5; aes_block(c, drbg);
+	if (!had_aes) restore_active_aes();
 }
 
 // 1.8-homestead17: GPS-time synced channel rotation: AES(farm_key, "WXROT\0\0\0" || be64(slot)) mod 4
@@ -425,4 +582,52 @@ uint8_t crypt_farm_rot_slot(uint64_t slot_num)
 	uint64_t x = slot_num * 0x9E3779B97F4A7C15ULL;
 	x ^= x >> 33;
 	return (uint8_t)(x & 3u);
+}
+
+// 1.8-homestead19: AES-keyed 4-byte MAC for Stun/Wipe/Untrust (WXZ) under active farm key
+int crypt_sec_mac4(uint32_t src, uint32_t dst, uint8_t action, uint32_t ctr, uint8_t out4[4])
+{
+	if (!out4) return 0;
+	if (type != PRIV_AES256 && type != PRIV_AES128) return 0;
+	uint8_t blk[16], out[16];
+	blk[0] = 'W'; blk[1] = 'X'; blk[2] = 'Z'; blk[3] = action;
+	blk[4] = (uint8_t)(src >> 24); blk[5] = (uint8_t)(src >> 16); blk[6] = (uint8_t)(src >> 8); blk[7] = (uint8_t)src;
+	blk[8] = (uint8_t)(dst >> 24); blk[9] = (uint8_t)(dst >> 16); blk[10] = (uint8_t)(dst >> 8); blk[11] = (uint8_t)dst;
+	blk[12] = (uint8_t)(ctr >> 24); blk[13] = (uint8_t)(ctr >> 16); blk[14] = (uint8_t)(ctr >> 8); blk[15] = (uint8_t)ctr;
+	aes_block(blk, out);
+	memcpy(out4, out, 4);
+	return 1;
+}
+
+// 1.8-homestead19: One-way 8-byte hash of 4-digit Stun unlock PIN (never stored plaintext)
+void crypt_pin_hash8(const char pin4[4], uint8_t out8[8])
+{
+	static const uint8_t pin_k[32] = {
+		'W','X','S','T','U','N','P','I','N','_','H','A','S','H','_','K',
+		0x3C,0xA5,0x71,0xD2,0x89,0x4E,0xF0,0x1B,0x66,0x9A,0x2D,0xC8,0x53,0xE7,0x04,0xB9
+	};
+	uint8_t blk[16], out[16];
+	memset(blk, 0x5A, sizeof blk);
+	blk[0] = 'P'; blk[1] = 'I'; blk[2] = 'N'; blk[3] = '1';
+	for (int i = 0; i < 4; i++) blk[4 + i] = (uint8_t)pin4[i];
+	aes_init(pin_k, 256);
+	aes_block(blk, out);
+	// Second round for diffusion
+	out[0] ^= (uint8_t)pin4[0]; out[1] ^= (uint8_t)pin4[1];
+	out[2] ^= (uint8_t)pin4[2]; out[3] ^= (uint8_t)pin4[3];
+	aes_block(out, blk);
+	restore_active_aes();
+	memcpy(out8, blk, 8);
+}
+
+// 1.8-homestead19: Zeroize all key material in RAM (used by Wipe / Panic Zeroize)
+void crypt_zeroize_ram(void)
+{
+	volatile uint8_t *p;
+	p = (volatile uint8_t *)key; for (size_t i = 0; i < sizeof key; i++) p[i] = 0;
+	p = (volatile uint8_t *)prev_key_buf; for (size_t i = 0; i < sizeof prev_key_buf; i++) p[i] = 0;
+	p = (volatile uint8_t *)next_key_buf; for (size_t i = 0; i < sizeof next_key_buf; i++) p[i] = 0;
+	p = (volatile uint8_t *)drbg; for (size_t i = 0; i < sizeof drbg; i++) p[i] = 0;
+	prev_key_on = 0; next_key_on = 0;
+	type = PRIV_OFF; txon = 0; kid = 0; prev_kid_val = 0; next_kid_val = 0;
 }

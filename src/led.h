@@ -15,6 +15,7 @@ typedef struct {
 	uint8_t scanning;	// a scan running
 	uint8_t batt_low;	// under 15 %
 	uint8_t lit;		// the screen is lit
+	uint8_t missed;		// 1.8-homestead19e: unseen missed calls (already suppressed for EMCON / Night)
 } led_in_t;
 // LED_RXTX and LED_BLINK as before: red transmitting, green receiving, and with LED_BLINK a green blink every 5 s
 // while the screen is dim. LED_ALL, in this order (the first that applies):

@@ -3,7 +3,7 @@
 # DMR channel in use (needs build/sim). Zone AT: AT1 a DMR repeater channel on TG 2141 slot 1. "dmrmsg:from,to,g,text"
 # is a DMR text heard (g 1: to a talk group); "msgs" prints the texts kept, oldest first: from>to (p private), u unread,
 # your own o going / s sent / f not sent, then the text. "gwtx" the last DMR destination sent (p: private), "tg" the
-# channel's talk group / slot. Chats is app 250 (open:250), on "+ New message"; the chats below it, newest first.
+# channel's talk group / slot. Chats is app 250 (open:248), on "+ New message"; the chats below it, newest first.
 # "+ New message": row 0 a number typed, 1 this channel, then the contacts. Multi-tap: 2 is A, 2 2 (quickly) B.
 sim=${SIM:-build/sim}; fails=0; n=0
 python3 - /tmp/chats_test.bin <<'PY'
@@ -27,26 +27,26 @@ check() { n=$((n+1)); if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $
 
 check "two texts heard: both unread" "$(run "$IN msgs")" "2431111>1234567pu:HI THERE;7654321>214u:QRV ON 214;|"
 check "the newest chat (TG 214) opened: only its text is read" \
-	"$(run "$IN open:250 down ok msgs")" "2431111>1234567pu:HI THERE;7654321>214:QRV ON 214;|"
+	"$(run "$IN open:248 down ok msgs")" "2431111>1234567pu:HI THERE;7654321>214:QRV ON 214;|"
 check "the second chat (the private one) opened: its text read" \
-	"$(run "$IN open:250 down down ok msgs")" "2431111>1234567p:HI THERE;7654321>214u:QRV ON 214;|"
+	"$(run "$IN open:248 down down ok msgs")" "2431111>1234567p:HI THERE;7654321>214u:QRV ON 214;|"
 check "a reply in the private chat goes to 2431111 privately, on the same channel, and shows as sent" \
-	"$(run "$IN open:250 down down ok 2 t:1200 2 2 t:1200 ok t:300 gwtx msgs tg")" \
+	"$(run "$IN open:248 down down ok 2 t:1200 2 2 t:1200 ok t:300 gwtx msgs tg")" \
 	"|2431111p|2431111>1234567p:HI THERE;7654321>214u:QRV ON 214;1234567>2431111ps:AB;|2141/1|"
 check "a reply in the talk group chat goes to TG 214 as a group text" \
-	"$(run "$IN open:250 down ok 2 ok t:300 gwtx tg")" "|214|2141/1|"
+	"$(run "$IN open:248 down ok 2 ok t:300 gwtx tg")" "|214|2141/1|"
 check "+ New message, a number typed (7 digits): a private chat" \
-	"$(run "open:250 ok 2 4 3 1 1 1 1 ok 2 ok t:300 gwtx")" "|2431111p|"
-check "+ New message, a short number: a talk group" "$(run "open:250 ok 9 1 ok 2 ok t:300 gwtx")" "|91|"
-check "+ New message, This channel: its own talk group" "$(run "open:250 ok up ok 2 ok t:300 gwtx")" "|2141|"
+	"$(run "open:248 ok 2 4 3 1 1 1 1 ok 2 ok t:300 gwtx")" "|2431111p|"
+check "+ New message, a short number: a talk group" "$(run "open:248 ok 9 1 ok 2 ok t:300 gwtx")" "|91|"
+check "+ New message, This channel: its own talk group" "$(run "open:248 ok up ok 2 ok t:300 gwtx")" "|2141|"
 check "+ New message, an ID past 16777215 is refused (the digit not taken)" \
-	"$(run "open:250 ok 1 6 7 7 7 2 1 5 9 ok 2 ok t:300 gwtx")" "|16777215p|"
+	"$(run "open:248 ok 1 6 7 7 7 2 1 5 9 ok 2 ok t:300 gwtx")" "|16777215p|"
 check "Contacts' 0 on JOSE (1.7: P1 P2 turn the pages): his chat; a text goes to him" "$(run "$JOSE 0 2 ok t:300 gwtx")" "|2431111p|"
 check "the Inbox's # on the TG 214 text: that chat (a group text back)" \
-	"$(run "$IN open:248 ok # 2 ok t:300 gwtx")" "|214|"
-check "the Inbox's # on the private text: that chat" "$(run "$IN open:248 down ok # 2 ok t:300 gwtx")" "|2431111p|"
+	"$(run "$IN open:246 ok # 2 ok t:300 gwtx")" "|214|"
+check "the Inbox's # on the private text: that chat" "$(run "$IN open:246 down ok # 2 ok t:300 gwtx")" "|2431111p|"
 check "on an FM VFO: nothing sent (a DMR channel is needed)" \
-	"$(run "vfo:145500000 t:300 open:250 ok 9 1 ok 2 ok t:300 msgs")" "|"
-check "Back from a chat: the list; Back again: home (not from MESSAGES)" "$(run "$IN open:250 down ok back back 2 msgs")" \
+	"$(run "vfo:145500000 t:300 open:248 ok 9 1 ok 2 ok t:300 msgs")" "|"
+check "Back from a chat: the list; Back again: home (not from MESSAGES)" "$(run "$IN open:248 down ok back back 2 msgs")" \
 	"2431111>1234567pu:HI THERE;7654321>214:QRV ON 214;|"
 echo "$n checks, $fails failed"; [ $fails = 0 ]

@@ -15,6 +15,7 @@ void home_pills(void);
 void home_meter(void);
 void home_info(void);
 void home_side_b(void);
+const char *home_other_zone(void);	// 1.8-homestead19d (PR #310): the zone of the side not on the receiver
 void home_gps(void);
 void home_last_talker(void);
 void home_update_mic(int visible);

@@ -7,6 +7,13 @@
 #include "contacts.h"
 #include "dmr.h"
 #include "farm.h"
+#include "missed.h"
+#include "fleetcheck.h"
+static void draw_fleetcheck(void);
+static uint8_t fv_fc_sel;
+static uint8_t fv_mc_home, fv_mc_dark;
+static void draw_missed(void);
+#include "draw.h"
 #include "fonts.h"
 #include "format.h"
 #include "geo.h"
@@ -15,6 +22,7 @@
 #include "overlay.h"
 #include "preferences.h"
 #include "radio.h"
+#include "settings.h"
 #include "route.h"
 #include "ui.h"
 #include "voice.h"
@@ -51,9 +59,19 @@ enum {
 	FV_ROT,
 	FV_DF,
 	FV_DURESS_PIN,
+	FV_MESH,
+	FV_VRELAY,
+	FV_GODARK,
+	FV_REKEY,
+	FV_REACH,
+	FV_PARKED,
+	FV_RALLY,
+	FV_SEC,
+	FV_MISSED,
+	FV_FLEETCHECK,
 };
 
-#define FV_MENU_N 25
+#define FV_MENU_N 36
 #define FV_MENU_VIS 6
 
 static uint8_t fv_mode;
@@ -91,6 +109,14 @@ static uint8_t fv_copy_duress_armed;
 static uint32_t fv_duress_cancel_ms;
 static uint32_t fv_rng_banner_ms;
 static uint32_t fv_rfi_banner_ms;
+static uint8_t fv_ral_wp, fv_ral_cd;
+static uint8_t fv_sec_tgt = 1, fv_sec_act = 1, fv_sec_confirm;
+static uint8_t fv_spin_edit, fv_spin_cnt;
+static char fv_spin_buf[5], fv_spin_first[5];
+static uint32_t fv_panic_hold_ms;
+static uint8_t fv_panic_confirm;
+static uint32_t fv_park_back_ms;
+static uint8_t fv_park_ovr;
 
 static const uint32_t iv_ms[4] = { 0, 15u * 60000u, 30u * 60000u, 60u * 60000u };
 static const char *const iv_lbl[4] = { "Off", "15m", "30m", "60m" };
@@ -231,12 +257,14 @@ static void draw_menu(void)
 		"Link Check", "Geofence", "Breadcrumbs", "Distress",
 		"Waypoints", "Daylight", "Echo Test", "Night Mode",
 		"Activity Log", "Check-In Watch", "Coverage Map", "Find Radio", "Status Ping",
-		"Fleet Move", "Speed Watch", "Range HOT/COLD", "EMCON (Dark)", "Ch Rotation", "DF Fix (3-Brg)", "Duress PIN"
+		"Fleet Move", "Speed Watch", "Range HOT/COLD", "EMCON (Dark)", "Ch Rotation", "DF Fix (3-Brg)", "Duress PIN",
+		"Mesh", "Voice Relay", "Fleet Go Dark", "Rekey",
+		"Reach / Relay", "Parked Relay", "Rally Recall", "Stun / Wipe", "Missed Calls", "GPS Check", "Fleet Check"
 	};
 	if (fv_sel < fv_top) fv_top = fv_sel;
 	if (fv_sel >= fv_top + FV_MENU_VIS) fv_top = fv_sel - FV_MENU_VIS + 1;
 
-	char sub[40], *sp = put_s(sub, "1.8-homestead3  ");
+	char sub[40], *sp = put_s(sub, "1.8-homestead4  ");
 	sp = put_u(sp, (uint32_t)(fv_sel + 1), 1, ' ');
 	sp = put_s(sp, "/");
 	sp = put_u(sp, FV_MENU_N, 1, ' ');
@@ -383,6 +411,77 @@ static void draw_menu(void)
 			strcpy(r, farm_duress_pin_is_set() ? "Set" : "Off");
 			if (farm_duress_pin_is_set()) rc = C_ORANGE;
 			break;
+		case 25:
+			if (farm_mesh_is_on()) {
+				char *q = put_s(r, "H"); put_u(q, farm_mesh_get_hops(), 1, ' ');
+				rc = C_GREEN;
+			} else strcpy(r, "Off");
+			break;
+		case 26:
+			strcpy(r, farm_vrelay_is_on() ? "ON" : "Off");
+			if (farm_vrelay_is_on()) rc = C_ORANGE;
+			break;
+		case 27: {
+			const farm_godark_t *gd = farm_godark_state();
+			if (farm_emcon_is_on()) { strcpy(r, "DARK"); rc = C_RED; }
+			else if (gd->sched_on) { strcpy(r, "Sched"); rc = C_CYAN; }
+			else strcpy(r, "Fleet");
+			break;
+		}
+		case 28: {
+			farm_rekey_info_t rk; farm_rekey_info(&rk, 0, 0);
+			if (rk.state == FARM_RK_OFFERING) { strcpy(r, "OFFER"); rc = C_YELLOW; }
+			else if (rk.state == FARM_RK_COMMITTING) { strcpy(r, "COMM"); rc = C_ORANGE; }
+			else if (rk.rot_period_days) { char *q = put_u(r, rk.rot_period_days, 1, ' '); put_s(q, "d"); rc = C_CYAN; }
+			else { char *q = put_s(r, "S"); put_u(q, (uint32_t)(rk.active_slot + 1), 1, ' '); rc = C_GREEN; }
+			break;
+		}
+		case 29: {
+			uint32_t pr = farm_nbr_active_parked_relay(radio_farm_ms());
+			int ps = pr ? farm_fleet_is_member(pr) : -1;
+			if (ps >= 0) {
+				farm_reach_t rc2; farm_nbr_reach(saved.dmr_id, ps, radio_farm_ms(), &rc2);
+				char *q = put_s(r, rc2.is_parked == 2 ? "B:R" : "Rly:R");
+				put_u(q, (uint32_t)(ps + 1), 1, ' ');
+				rc = rc2.is_parked == 2 ? C_CYAN : C_ORANGE;
+			} else strcpy(r, "Fleet");
+			break;
+		}
+		case 30: {
+			const farm_parked_t *pk = farm_parked_state();
+			static const char *const pm[4] = { "Off", "Ask", "Auto", "BASE" };
+			if (pk->state == FARM_PARK_ST_ACTIVE) { strcpy(r, pk->is_base ? "BASE" : "ON"); rc = pk->is_base ? C_CYAN : C_GREEN; }
+			else { strcpy(r, pm[pk->mode < 4 ? pk->mode : 1]); if (pk->mode == FARM_PARK_BASE) rc = C_CYAN; }
+			break;
+		}
+		case 31: {
+			const farm_rally_t *rl = farm_rally_state();
+			if (rl->active) { strcpy(r, "ACTIVE"); rc = C_RED; }
+			else strcpy(r, "Ready");
+			break;
+		}
+		case 32: {
+			if (farm_sec_is_stunned()) { strcpy(r, "STUN"); rc = C_RED; }
+			else if (farm_sec_untrust_mask()) { strcpy(r, "Guard"); rc = C_ORANGE; }
+			else strcpy(r, "Cmd");
+			break;
+		}
+		case 33:
+			if (mc_count()) put_u(r, (uint32_t)mc_count(), 1, ' ');
+			else strcpy(r, "None");
+			break;
+		case 34:
+			strcpy(r, gps_check_enabled() ? "ON" : "Off");
+			if (!gps_check_enabled()) rc = C_DIM;
+			break;
+		case 35: {
+			int bad = 0;
+			for (int k = 0; k < fc_count(); k++) if (fc_get(k)->diff) bad++;
+			if (farm_check_opts() & 0x20) strcpy(r, "Off");
+			else if (bad) { put_u(r, (uint32_t)bad, 1, ' '); strcpy(r + strlen(r), " differ"); rc = C_ORANGE; }
+			else strcpy(r, "ON");
+			break;
+		}
 		default:
 			strcpy(r, "1-Key");
 			break;
@@ -1009,6 +1108,8 @@ static void draw_stat_send(void)
 
 void farm_open(void)
 {
+	mc_view(0);
+	fv_mc_home = 0;
 	farm_cov_init();
 	fv_mode = FV_MENU;
 	fv_sel = 0; fv_top = 0;
@@ -1599,7 +1700,461 @@ static void draw_duress_pin(void)
 	draw_softkeys("Clear(#)", "Back");
 }
 
+static void draw_mesh(void)
+{
+	farm_mesh_info_t mi; farm_mesh_info(&mi);
+	draw_header_box("Farm Mesh", "OK:Toggle  Up/Dn:Hops");
+	gfx_fill(8, 70, SAFE_W - 16, 192, C_CARD);
+	gfx_text_c(&f_big, SAFE_W / 2, 82, mi.on ? "MESH ON" : "MESH OFF", mi.on ? C_GREEN : C_DIM, C_CARD);
+	char ln[40], *p;
+	p = put_s(ln, "Hop limit: "); p = put_u(p, mi.hop_limit, 1, ' '); put_s(p, "  (1-4)");
+	gfx_text_c(&f_small, SAFE_W / 2, 122, ln, C_CYAN, C_CARD);
+	p = put_s(ln, "Relayed: "); p = put_u(p, mi.relayed_cnt, 1, ' ');
+	p = put_s(p, "  Skip: "); put_u(p, mi.cancelled_cnt, 1, ' ');
+	gfx_text(&f_tiny, 16, 152, ln, C_TEXT, C_CARD);
+	p = put_s(ln, "Dedup: "); p = put_u(p, mi.dedup_drops, 1, ' ');
+	p = put_s(p, "  Q: "); put_u(p, mi.queued, 1, ' ');
+	gfx_text(&f_tiny, 16, 172, ln, C_DIM, C_CARD);
+	if (mi.last_rcpt_dst) {
+		p = put_s(ln, "Receipt "); p = put_u(p, mi.last_rcpt_dst, 1, ' ');
+		put_s(p, mi.last_rcpt_ok ? " [OK]" : " ...");
+		gfx_text(&f_tiny, 16, 194, ln, mi.last_rcpt_ok ? C_GREEN : C_YELLOW, C_CARD);
+	} else {
+		gfx_text(&f_tiny, 16, 194, "Managed flood 300-1500ms", C_DIM, C_CARD);
+	}
+	gfx_text(&f_tiny, 16, 216, "EMCON allows Distress/Duress", C_DIM, C_CARD);
+	draw_softkeys(mi.on ? "Turn Off" : "Turn On", "Back");
+}
+
+static void draw_vrelay(void)
+{
+	farm_vrelay_info_t vi; farm_vrelay_info(&vi);
+	draw_header_box("Voice Relay", "Store & Fwd DMR (max 8s)");
+	gfx_fill(8, 70, SAFE_W - 16, 192, C_CARD);
+	gfx_text_c(&f_big, SAFE_W / 2, 82, vi.on ? "RELAY ON" : "RELAY OFF", vi.on ? C_ORANGE : C_DIM, C_CARD);
+	static const char *const st_lbl[4] = { "Idle", "Recording...", "Holdoff...", "Transmitting" };
+	char ln[40], *p;
+	p = put_s(ln, "State: "); put_s(p, st_lbl[vi.state & 3u]);
+	gfx_text_c(&f_small, SAFE_W / 2, 122, ln, vi.state ? C_YELLOW : C_CYAN, C_CARD);
+	p = put_s(ln, "Relayed calls: "); put_u(p, vi.relayed_cnt, 1, ' ');
+	gfx_text(&f_tiny, 16, 154, ln, C_TEXT, C_CARD);
+	if (vi.last_frames) {
+		uint32_t s10 = (uint32_t)vi.last_frames / 5u;
+		p = put_s(ln, "Last: "); p = put_u(p, s10 / 10u, 1, ' '); *p++ = '.'; *p++ = (char)('0' + (s10 % 10u));
+		put_s(p, vi.clipped ? "s (Clipped at 8s)" : "s");
+		gfx_text(&f_tiny, 16, 176, ln, vi.clipped ? C_ORANGE : C_GREEN, C_CARD);
+	}
+	gfx_text(&f_tiny, 16, 202, "Enable on 1 relay radio only.", C_DIM, C_CARD);
+	gfx_text(&f_tiny, 16, 220, "Re-encrypts AES; EMCON blocks.", C_DIM, C_CARD);
+	draw_softkeys(vi.on ? "Turn Off" : "Turn On", "Back");
+}
+
+static void draw_godark(void)
+{
+	const farm_godark_t *gd = farm_godark_state();
+	draw_header_box("Fleet Go Dark", "OK:Dark *:Silent #:Light");
+	gfx_fill(8, 70, SAFE_W - 16, 192, C_CARD);
+	int loc_dark = farm_emcon_is_on();
+	gfx_text_c(&f_small, SAFE_W / 2, 78, loc_dark ? "LOCAL: EMCON DARK" : "LOCAL: NORMAL", loc_dark ? C_RED : C_GREEN, C_CARD);
+
+	const char *st = gd->active ? (gd->go_light ? "Sending GO LIGHT..." : gd->silent ? "Sending SILENT DARK..." : "Sending GO DARK...")
+	               : gd->done ? (gd->go_light ? "GO LIGHT sent (3x)" : gd->silent ? "SILENT DARK sent" : "GO DARK sent (3x)")
+	               : "Ready (WXG 3x AES)";
+	gfx_text_c(&f_tiny, SAFE_W / 2, 102, st, gd->active ? C_YELLOW : C_CYAN, C_CARD);
+
+	gfx_text(&f_tiny, 16, 126, "Confirmed:", C_DIM, C_CARD);
+	for (int i = 0; i < FARM_FLEET_N; i++) {
+		char tag[4] = { 'R', (char)('1' + i), 0, 0 };
+		int acked = (gd->ack_mask & (1u << i)) != 0;
+		int x = 16 + i * 42;
+		gfx_fill(x, 144, 36, 24, acked ? C_GREEN : C_BG);
+		gfx_text(&f_small, x + 8, 148, tag, acked ? C_BG : C_DIM, acked ? C_GREEN : C_BG);
+	}
+
+	char sc[40], *p = put_s(sc, "Window: ");
+	if (gd->sched_on) {
+		p = put_u(p, gd->sched_start_hh, 2, '0'); p = put_s(p, ":00-");
+		p = put_u(p, gd->sched_end_hh, 2, '0'); put_s(p, ":00");
+	} else put_s(p, "Off (Up/Dn)");
+	gfx_text(&f_tiny, 16, 182, sc, gd->sched_on ? C_CYAN : C_DIM, C_CARD);
+	gfx_text(&f_tiny, 16, 204, "OK=Dark  *=Silent(no ACK)", C_DIM, C_CARD);
+	gfx_text(&f_tiny, 16, 222, "#=Go Light  Up/Dn=Window", C_DIM, C_CARD);
+	draw_softkeys("Go Dark", "Back");
+}
+
+static void draw_rekey(void)
+{
+	uint64_t utc_s = (gps.have_time && gps.tod_ok) ? farm_utc_epoch_s(2000 + gps.year, gps.month, gps.day, gps.hour, gps.minute, gps.second) : 0;
+	farm_rekey_info_t rk;
+	farm_rekey_info(&rk, gps.have_time && gps.tod_ok, utc_s);
+	draw_header_box("Key Rot / Rekey", "OK:OTA Rekey #:Abort Up/Dn:Rot");
+	gfx_fill(8, 70, SAFE_W - 16, 192, C_CARD);
+
+	char ln[44], *p;
+	p = put_s(ln, "Slot "); p = put_u(p, (uint32_t)(rk.active_slot + 1), 1, ' ');
+	p = put_s(p, "  FP:"); put_s(p, rk.active_fp);
+	gfx_text(&f_tiny, 14, 78, ln, C_GREEN, C_CARD);
+
+	p = put_s(ln, "Rot: ");
+	if (rk.rot_period_days) { p = put_u(p, rk.rot_period_days, 1, ' '); p = put_s(p, "d"); }
+	else p = put_s(p, "Off");
+	if (rk.grace_active) put_s(p, "  [24h Grace RX]");
+	gfx_text(&f_tiny, 14, 98, ln, rk.rot_period_days ? C_CYAN : C_DIM, C_CARD);
+
+	static const char *const rks[5] = { "OTA: Idle", "OTA: Sending OFFER...", "OTA: COMMITTING...", "OTA: Rekey DONE", "OTA: Aborted" };
+	gfx_text(&f_small, 14, 120, rks[rk.state < 5 ? rk.state : 0],
+	         rk.state == FARM_RK_DONE ? C_GREEN : rk.state == FARM_RK_ABORTED ? C_RED : rk.state ? C_YELLOW : C_TEXT, C_CARD);
+
+	for (int i = 0; i < FARM_FLEET_N; i++) {
+		char tag[4] = { 'R', (char)('1' + i), 0, 0 };
+		int acked = (rk.ack_mask & (1u << i)) != 0;
+		int tgt = (rk.target_mask & (1u << i)) != 0;
+		int x = 16 + i * 42;
+		color_t bg = acked ? C_GREEN : tgt ? C_ORANGE : C_BG;
+		color_t fg = (acked || tgt) ? C_BG : C_DIM;
+		gfx_fill(x, 146, 36, 24, bg);
+		gfx_text(&f_small, x + 8, 150, tag, fg, bg);
+	}
+
+	if (rk.staged_valid) {
+		p = put_s(ln, "Staged S"); p = put_u(p, (uint32_t)(rk.staged_slot + 1), 1, ' ');
+		p = put_s(p, " FP:"); put_s(p, rk.staged_fp);
+		gfx_text(&f_tiny, 14, 182, ln, C_YELLOW, C_CARD);
+	} else {
+		gfx_text(&f_tiny, 14, 182, "Keys never shown on screen.", C_DIM, C_CARD);
+	}
+	gfx_text(&f_tiny, 14, 204, "Commits only after ALL ACK.", C_DIM, C_CARD);
+	gfx_text(&f_tiny, 14, 222, "#=Abort safe before commit.", C_DIM, C_CARD);
+	draw_softkeys("OTA Rekey", "Back");
+}
+
+// ---- 1.8-homestead19: Reach & Smart Relay Pick ----
+static void draw_reach(void)
+{
+	uint32_t now = radio_farm_ms();
+	uint32_t me = saved.dmr_id;
+	draw_header_box("Reach / Relay", "OK:Send Beacon  Smart Relay");
+	gfx_fill(8, 70, SAFE_W - 16, 152, C_CARD);
+
+	for (int i = 0; i < FARM_FLEET_N; i++) {
+		int y = 76 + i * 28;
+		farm_reach_t rc;
+		farm_nbr_reach(me, i, now, &rc);
+		char ln[40], *p = put_s(ln, "R");
+		p = put_u(p, (uint32_t)(i + 1), 1, ' ');
+		p = put_s(p, " ");
+		color_t c = C_DIM;
+		if (rc.kind == FARM_REACH_ME) {
+			p = put_s(p, "This radio"); c = C_CYAN;
+		} else if (rc.untrusted) {
+			p = put_s(p, "UNTRUSTED"); c = C_RED;
+		} else if (rc.kind == FARM_REACH_DIRECT) {
+			char ds[8]; put_signed(ds, rc.rssi_dbm);
+			p = put_s(p, "Direct "); p = put_s(p, ds);
+			c = rc.rssi_dbm >= -95 ? C_GREEN : C_YELLOW;
+		} else if (rc.kind == FARM_REACH_VIA) {
+			char ds[8]; put_signed(ds, rc.rssi_dbm);
+			p = put_s(p, "Via R"); p = put_u(p, (uint32_t)(rc.via_slot + 1), 1, ' ');
+			p = put_s(p, " "); p = put_s(p, ds);
+			c = C_CYAN;
+		} else {
+			p = put_s(p, "Unreachable"); c = C_DIM;
+		}
+		if (rc.is_parked == 2) put_s(p, " [BASE]");
+		else if (rc.is_parked == 1) put_s(p, " [RLY]");
+		gfx_text(&f_tiny, 14, y + 4, ln, c, C_CARD);
+		if (rc.batt_pct > 0 && rc.kind != FARM_REACH_ME) {
+			char b[8]; char *bp = put_u(b, rc.batt_pct, 1, ' '); put_s(bp, "%");
+			int bw = gfx_text_w(&f_tiny, b);
+			gfx_text(&f_tiny, SAFE_W - 14 - bw, y + 4, b, rc.batt_pct < 20 ? C_RED : C_DIM, C_CARD);
+		}
+	}
+
+	// Bottom delivery receipt status bar
+	farm_rel_status_t rs; farm_rel_status(&rs);
+	gfx_fill(8, 228, SAFE_W - 16, 48, C_CARD);
+	char st[44], *sp = put_s(st, "Last TX: ");
+	color_t sc = C_DIM;
+	if (rs.state == FARM_REL_DELIVERED) {
+		int ds = farm_fleet_is_member(rs.dst);
+		if (ds >= 0) { sp = put_s(sp, "R"); sp = put_u(sp, (uint32_t)(ds + 1), 1, ' '); sp = put_s(sp, " OK "); }
+		if (rs.via_slot >= 1 && rs.via_slot <= 5) {
+			sp = put_s(sp, "via R"); sp = put_u(sp, rs.via_slot, 1, ' ');
+			if (rs.via_rssi < 0) { char db[8]; put_signed(db, rs.via_rssi); sp = put_s(sp, " ("); sp = put_s(sp, db); put_s(sp, ")"); }
+		} else put_s(sp, "direct");
+		sc = C_GREEN;
+	} else if (rs.state == FARM_REL_WAIT) {
+		sp = put_s(sp, "Retry "); sp = put_u(sp, rs.tries, 1, ' '); sp = put_s(sp, "/3");
+		if (rs.via_slot >= 1 && rs.via_slot <= 5) { sp = put_s(sp, " via R"); put_u(sp, rs.via_slot, 1, ' '); }
+		sc = C_YELLOW;
+	} else if (rs.state == FARM_REL_FAILED) {
+		put_s(sp, "NOT DELIVERED"); sc = C_RED;
+	} else {
+		put_s(sp, "Idle (auto-pick ready)");
+	}
+	gfx_text(&f_tiny, 14, 236, st, sc, C_CARD);
+	gfx_text(&f_tiny, 14, 254, "Skips <20% batt or >10m stale", C_DIM, C_CARD);
+	draw_softkeys("Beacon", "Back");
+}
+
+// ---- 1.8-homestead19: Parked Relay / Base Relay ----
+static void draw_parked(void)
+{
+	const farm_parked_t *pk = farm_parked_state();
+	static const char *const mnames[4] = { "Off", "Ask (10s)", "Auto", "BASE (Perm)" };
+	static const char *const pnames[3] = { "Low", "Mid", "High" };
+	draw_header_box(pk->is_base ? "Base Relay" : "Parked Relay", "Up/Dn:Mode *:Pwr 6:Fix 7:Stuck");
+	gfx_fill(8, 70, SAFE_W - 16, 198, C_CARD);
+
+	char ln[44], *p;
+	p = put_s(ln, "Mode: "); put_s(p, mnames[pk->mode < 4 ? pk->mode : 1]);
+	gfx_text(&f_small, 14, 76, ln, pk->mode == FARM_PARK_BASE ? C_CYAN : C_TEXT, C_CARD);
+
+	const char *st = pk->state == FARM_PARK_ST_ACTIVE ? (pk->is_base ? "ACTIVE: BASE RELAY" : "ACTIVE: PARKED RELAY")
+	               : pk->state == FARM_PARK_ST_PROMPT ? "PROMPT: Become relay?" : "Idle";
+	color_t sc = pk->state == FARM_PARK_ST_ACTIVE ? (pk->is_base ? C_CYAN : C_GREEN)
+	           : pk->state == FARM_PARK_ST_PROMPT ? C_YELLOW : C_DIM;
+	gfx_text(&f_small, 14, 100, st, sc, C_CARD);
+
+	int eff_p = farm_parked_relay_power(1);
+	p = put_s(ln, "Relay TX: "); p = put_s(p, pnames[pk->tx_pwr < 3 ? pk->tx_pwr : 1]);
+	p = put_s(p, "  Duty: "); p = put_u(p, pk->duty_pct, 1, ' '); p = put_s(p, "%");
+	if (pk->duty_drop_mid) { p = put_s(p, "->"); put_s(p, pnames[eff_p < 3 ? eff_p : 0]); }
+	gfx_text(&f_tiny, 14, 126, ln, pk->duty_drop_mid ? C_ORANGE : C_CYAN, C_CARD);
+
+	if (pk->is_base) {
+		farm_mesh_info_t mi; farm_mesh_info(&mi);
+		farm_vrelay_info_t vi; farm_vrelay_info(&vi);
+		p = put_s(ln, "Relayed: D="); p = put_u(p, mi.relayed_cnt, 1, ' ');
+		p = put_s(p, " V="); put_u(p, vi.relayed_cnt, 1, ' ');
+		gfx_text(&f_tiny, 14, 146, ln, C_GREEN, C_CARD);
+		// Compact last-heard per radio R1..R5
+		uint32_t now = radio_farm_ms();
+		p = put_s(ln, "Heard:");
+		for (int i = 0; i < FARM_FLEET_N; i++) {
+			const farm_nbr_t *nb = farm_nbr_entry(i);
+			if (nb && (nb->flags & FARM_NBR_FLAG_VALID) && (now - nb->last_seen_ms) <= FARM_NBR_STALE_MS) {
+				p = put_s(p, " R"); p = put_u(p, (uint32_t)(i + 1), 1, ' ');
+			}
+		}
+		gfx_text(&f_tiny, 14, 166, ln, C_TEXT, C_CARD);
+		{
+			farm_bridge_info_t bi; farm_bridge_info(&bi);
+			p = put_s(ln, "1:Bridge ");
+			if (bi.on) { p = put_s(p, farm_ch_name[bi.vhf_idx]); p = put_s(p, "<->"); put_s(p, farm_ch_name[bi.uhf_idx]); }
+			else put_s(p, "Off");
+			gfx_text(&f_tiny, 14, 184, ln, bi.on ? C_GREEN : C_DIM, C_CARD);
+			farm_wx_info_t wi; farm_wx_info(&wi);
+			p = put_s(ln, "2:WX ");
+			if (wi.on) {
+				uint32_t hz = farm_noaa_hz[wi.ch_idx];
+				p = put_u(p, hz / 1000000u, 1, ' '); *p++ = '.';
+				p = put_u(p, (hz % 1000000u) / 1000u, 3, '0');
+				p = put_s(p, " "); p = put_u(p, wi.iv_min, 1, ' '); put_s(p, "m (3:Ch)");
+			} else put_s(p, "Off (1050Hz WAT)");
+			gfx_text(&f_tiny, 14, 202, ln, wi.on ? C_CYAN : C_DIM, C_CARD);
+		}
+		if (pk->exit_confirm) {
+			gfx_text(&f_small, 14, 220, "EXIT BASE? OK=Yes Back=No", C_RED, C_CARD);
+		} else {
+			gfx_text(&f_tiny, 14, 220, "Hold Back 1.5s to exit Base", C_YELLOW, C_CARD);
+		}
+	} else {
+		p = put_s(ln, "Ext Pwr: "); p = put_s(p, pk->ext_pwr ? "INFERRED" : "Batt");
+		if (pk->last_mv) { p = put_s(p, " ("); p = put_fix(p, pk->last_mv / 10, 2); put_s(p, "V)"); }
+		gfx_text(&f_tiny, 14, 146, ln, pk->ext_pwr ? C_GREEN : C_DIM, C_CARD);
+
+		p = put_s(ln, "GPS Stat: "); p = put_s(p, pk->stationary ? "YES (>=2m)" : gps.fix ? "Moving/Wait" : "No Fix");
+		gfx_text(&f_tiny, 14, 166, ln, pk->stationary ? C_GREEN : C_DIM, C_CARD);
+
+		if (pk->state == FARM_PARK_ST_PROMPT) {
+			p = put_s(ln, "Auto-accept in "); p = put_u(p, (pk->prompt_rem_ms + 999u) / 1000u, 1, ' '); put_s(p, "s");
+			gfx_text(&f_small, 14, 194, ln, C_YELLOW, C_CARD);
+		} else if (fv_park_ovr) {
+			gfx_text(&f_tiny, 14, 194, "Moving >5mph! OK again=Force", C_ORANGE, C_CARD);
+		} else {
+			gfx_text(&f_tiny, 14, 194, "OK: Manual Relay Post toggle", C_DIM, C_CARD);
+			gfx_text(&f_tiny, 14, 212, "Auto-releases on move/unplug", C_DIM, C_CARD);
+		}
+	}
+	{	// 1.8-homestead19d: base fixed position (6) and the stuck-PTT detector (7)
+		const farm_wp_t *hw = farm_wp_get(0);
+		int fx = farm_fixed_pos_on(), sk = farm_stuck_ptt_on();
+		p = put_s(ln, "6:Fix "); p = put_s(p, fx ? "On" : "Off");
+		if (fx && !(hw && hw->valid)) p = put_s(p, " noHome");
+		p = put_s(p, "  7:Stuck "); put_s(p, sk ? "On" : "Off");
+		gfx_text(&f_tiny, 14, 238, ln, fx ? C_CYAN : C_DIM, C_CARD);
+	}
+	draw_softkeys(pk->exit_confirm ? "Exit" : "Toggle", "Back");
+}
+
+// ---- 1.8-homestead19: Rally Recall (WXV) ----
+static void draw_rally(void)
+{
+	const farm_rally_t *rl = farm_rally_state();
+	static const uint8_t cds[4] = { 0, 5, 10, 15 };
+	static const char *const cd_lbl[4] = { "Off", "5 min", "10 min", "15 min" };
+	static const char *const wp_lbl[7] = { "Home", "Bin", "Gate", "Eqpt", "Fence", "Pin 6", "GPS Pin" };
+
+	if (rl->active && !rl->is_sender) {
+		char ttl[28], *tp = put_s(ttl, "RALLY: "); put_s(tp, rl->label);
+		draw_header_box(ttl, "Move to rally point");
+		gfx_fill(8, 70, SAFE_W - 16, 198, C_CARD);
+		char ln[40], *p;
+		if (gps.fix) {
+			p = put_s(ln, "Dist: "); p = put_u(p, rl->last_dist_m, 1, ' '); p = put_s(p, " m");
+			gfx_text(&f_med, 14, 82, ln, rl->last_dist_m <= FARM_RALLY_ARRIVE_M ? C_GREEN : C_YELLOW, C_CARD);
+			int dir16 = ((rl->last_brg_deg + 11) % 360) * 16 / 360;
+			p = put_s(ln, "Bearing: "); p = put_u(p, (uint32_t)(rl->last_brg_deg < 0 ? 0 : rl->last_brg_deg), 1, ' ');
+			p = put_s(p, " deg ("); p = put_s(p, farm_dir16[dir16 & 15]); put_s(p, ")");
+			gfx_text(&f_small, 14, 120, ln, C_CYAN, C_CARD);
+		} else {
+			gfx_text(&f_small, 14, 96, "Waiting for GPS fix...", C_ORANGE, C_CARD);
+		}
+		if (rl->countdown_min) {
+			uint32_t s = rl->rem_ms / 1000u;
+			p = put_s(ln, "Countdown: "); p = put_u(p, s / 60u, 2, '0'); p = put_s(p, ":"); put_u(p, s % 60u, 2, '0');
+			gfx_text(&f_small, 14, 152, ln, s < 60 ? C_RED : C_YELLOW, C_CARD);
+		}
+		const char *my_st = rl->arrived_sent ? "Status: ARRIVED (<30m)" : rl->moving_sent ? "Status: MOVING" : "Status: ACKed";
+		gfx_text(&f_tiny, 14, 186, my_st, rl->arrived_sent ? C_GREEN : C_CYAN, C_CARD);
+		gfx_text(&f_tiny, 14, 212, "Auto-sends Moving & Arrived", C_DIM, C_CARD);
+		draw_softkeys("", "Back");
+		return;
+	}
+
+	draw_header_box("Rally Recall", rl->active ? "#:Stand Down" : "Up/Dn:WP *:Timer OK:Send");
+	gfx_fill(8, 70, SAFE_W - 16, 198, C_CARD);
+	char ln[44], *p;
+	if (!rl->active) {
+		p = put_s(ln, "Point: "); put_s(p, wp_lbl[fv_ral_wp < 7 ? fv_ral_wp : 0]);
+		gfx_text(&f_small, 14, 84, ln, C_CYAN, C_CARD);
+		p = put_s(ln, "Timer: "); put_s(p, cd_lbl[fv_ral_cd < 4 ? fv_ral_cd : 0]);
+		gfx_text(&f_small, 14, 114, ln, C_TEXT, C_CARD);
+		int ok_wp = (fv_ral_wp < FARM_WP_N) ? farm_wp_get(fv_ral_wp)->valid : gps.fix;
+		gfx_text(&f_tiny, 14, 146, ok_wp ? "Ready to transmit (3x AES)" : "No coords saved / No GPS",
+		         ok_wp ? C_GREEN : C_ORANGE, C_CARD);
+		gfx_text(&f_tiny, 14, 174, "Blocked in EMCON (radio silent)", C_DIM, C_CARD);
+		gfx_text(&f_tiny, 14, 194, "Receivers auto-ACK & report", C_DIM, C_CARD);
+		gfx_text(&f_tiny, 14, 212, "Moving / Arrived (<=30m)", C_DIM, C_CARD);
+		(void)cds;
+		draw_softkeys("Send Rally", "Back");
+		return;
+	}
+
+	p = put_s(ln, "RALLY: "); put_s(p, rl->label);
+	gfx_text(&f_small, 14, 78, ln, C_RED, C_CARD);
+	if (rl->countdown_min) {
+		uint32_t s = rl->rem_ms / 1000u;
+		p = put_s(ln, "T-minus "); p = put_u(p, s / 60u, 2, '0'); p = put_s(p, ":"); put_u(p, s % 60u, 2, '0');
+		gfx_text(&f_tiny, 14, 102, ln, C_YELLOW, C_CARD);
+	}
+	static const char *const blbl[4] = { "--", "ACK", "MOV", "ARR" };
+	for (int i = 0; i < FARM_FLEET_N; i++) {
+		int x = 14 + i * 43;
+		uint8_t b = rl->board[i];
+		color_t bg = b == FARM_RALLY_ARRIVED ? C_GREEN : b == FARM_RALLY_MOVING ? C_CYAN : b == FARM_RALLY_ACK ? C_YELLOW : C_BG;
+		color_t fg = b ? C_BG : C_DIM;
+		char tag[4] = { 'R', (char)('1' + i), 0, 0 };
+		gfx_fill(x, 126, 38, 42, bg);
+		gfx_text(&f_tiny, x + 10, 131, tag, fg, bg);
+		gfx_text(&f_tiny, x + 6, 149, blbl[b < 4 ? b : 0], fg, bg);
+	}
+	gfx_text(&f_tiny, 14, 184, "Board: -- / ACK / MOV / ARR", C_DIM, C_CARD);
+	gfx_text(&f_tiny, 14, 212, "Press # to send Stand Down", C_ORANGE, C_CARD);
+	draw_softkeys("", "Back");
+}
+
+// ---- 1.8-homestead19: Stun / Wipe / Untrust + Stun Lock + Local Panic Zeroize ----
+static void draw_sec(void)
+{
+	farm_sec_info_t si; farm_sec_info(&si);
+	if (si.stun_active) {
+		draw_header_box("RADIO STUNNED", "TX Disabled - Enter 4-digit PIN");
+		gfx_fill(8, 76, SAFE_W - 16, 186, FV_DARKRED);
+		gfx_text_c(&f_med, SAFE_W / 2, 98, "LOCKED", C_WHITE, FV_DARKRED);
+		for (int i = 0; i < 4; i++) {
+			gfx_round(56 + i * 30, 148, 18, 18, 9, i < fv_spin_cnt ? C_WHITE : C_SEP, FV_DARKRED);
+		}
+		gfx_text_c(&f_tiny, SAFE_W / 2, 198, "0-9: Enter PIN   Back: Del", C_YELLOW, FV_DARKRED);
+		draw_softkeys("", "Del");
+		return;
+	}
+	if (fv_panic_confirm) {
+		draw_header_box("PANIC ZEROIZE", "Erase keys, pins & farm logs");
+		gfx_fill(8, 76, SAFE_W - 16, 186, FV_DARKRED);
+		gfx_text_c(&f_med, SAFE_W / 2, 108, "WIPE NOW?", C_WHITE, FV_DARKRED);
+		gfx_text_c(&f_tiny, SAFE_W / 2, 150, "Clears AES keys & farm store.", C_YELLOW, FV_DARKRED);
+		gfx_text_c(&f_tiny, SAFE_W / 2, 170, "Channels & firmware stay safe.", C_WHITE, FV_DARKRED);
+		gfx_text_c(&f_small, SAFE_W / 2, 212, "OK = WIPE    Back = Cancel", C_WHITE, FV_DARKRED);
+		draw_softkeys("WIPE", "Cancel");
+		return;
+	}
+	if (fv_spin_edit) {
+		draw_header_box("Stun Unlock PIN", fv_spin_edit == 1 ? "Enter new 4-digit PIN" : "Re-enter PIN to confirm");
+		gfx_fill(8, 76, SAFE_W - 16, 186, C_CARD);
+		for (int i = 0; i < 4; i++) {
+			gfx_round(56 + i * 30, 138, 18, 18, 9, i < fv_spin_cnt ? C_CYAN : C_SEP, C_CARD);
+		}
+		gfx_text_c(&f_tiny, SAFE_W / 2, 188, "Stored hashed (never plaintext)", C_DIM, C_CARD);
+		draw_softkeys("", "Cancel");
+		return;
+	}
+
+	static const char *const anames[4] = { "STUN (PIN Lock)", "WIPE (Zeroize)", "UNTRUST (Block)", "RETRUST (Allow)" };
+	static const char *const slbl[4] = { "Idle", "Sent...", "ACKed!", "Rejected" };
+	int is_r1 = farm_sec_is_commander();
+	draw_header_box("Stun / Wipe", is_r1 ? "Up/Dn:Tgt *:Act OK:Send" : "1:PIN 2:Cmdr 3:Accept");
+	gfx_fill(8, 70, SAFE_W - 16, 198, C_CARD);
+
+	char ln[44], *p;
+	p = put_s(ln, "Target: R"); p = put_u(p, (uint32_t)(fv_sec_tgt + 1), 1, ' ');
+	p = put_s(p, " ("); p = put_u(p, farm_fleet_slot_id(fv_sec_tgt < FARM_FLEET_N ? fv_sec_tgt : 1), 1, ' '); put_s(p, ")");
+	gfx_text(&f_small, 14, 78, ln, C_CYAN, C_CARD);
+
+	p = put_s(ln, "Action: "); put_s(p, anames[(fv_sec_act >= 1 && fv_sec_act <= 4) ? fv_sec_act - 1 : 0]);
+	gfx_text(&f_small, 14, 104, ln, fv_sec_act == 2 ? C_RED : C_ORANGE, C_CARD);
+
+	p = put_s(ln, "Status: "); put_s(p, slbl[si.last_status < 4 ? si.last_status : 0]);
+	gfx_text(&f_tiny, 14, 132, ln, si.last_status == 2 ? C_GREEN : si.last_status == 3 ? C_RED : C_DIM, C_CARD);
+
+	p = put_s(ln, "Untrusted:");
+	if (!si.untrust_mask) put_s(p, " None");
+	else {
+		for (int i = 0; i < FARM_FLEET_N; i++)
+			if (si.untrust_mask & (1u << i)) { p = put_s(p, " R"); p = put_u(p, (uint32_t)(i + 1), 1, ' '); }
+	}
+	gfx_text(&f_tiny, 14, 152, ln, si.untrust_mask ? C_RED : C_GREEN, C_CARD);
+
+	p = put_s(ln, "Stun PIN: "); put_s(p, si.pin_set ? "Custom (hashed)" : "Default (1:Set)");
+	gfx_text(&f_tiny, 14, 172, ln, C_DIM, C_CARD);
+
+	if (fv_sec_confirm) {
+		gfx_text(&f_small, 14, 200, "CONFIRM? OK=Send Back=No", C_RED, C_CARD);
+	} else if (!is_r1) {
+		gfx_text(&f_tiny, 14, 200, "Remote cmds: commander only", C_ORANGE, C_CARD);
+		gfx_text(&f_tiny, 14, 220, "Hold # 3s: Local Panic Zeroize", C_DIM, C_CARD);
+	} else {
+		gfx_text(&f_tiny, 14, 200, "1:Set Stun PIN  Ctr:", C_DIM, C_CARD);
+		char cs[12]; put_u(cs, si.tx_ctr, 1, ' ');
+		gfx_text(&f_tiny, 150, 200, cs, C_CYAN, C_CARD);
+		gfx_text(&f_tiny, 14, 220, "Hold # 3s: Local Panic Zeroize", C_DIM, C_CARD);
+	}
+	{
+		int cs = farm_sec_get_commander_slot();
+		char cl[44], *q = put_s(cl, "2:This radio commander: ");
+		q = put_s(q, is_r1 ? "YES" : "no");
+		gfx_text(&f_tiny, 14, 236, cl, is_r1 ? C_GREEN : C_DIM, C_CARD);
+		q = put_s(cl, "3:Accept cmds from: ");
+		if (cs < 0) put_s(q, "none");
+		else { q = put_s(q, "R"); q = put_u(q, (uint32_t)(cs + 1), 1, ' '); q = put_s(q, " "); put_u(q, farm_sec_get_commander_id(), 1, ' '); }
+		gfx_text(&f_tiny, 14, 250, cl, cs < 0 ? C_ORANGE : C_CYAN, C_CARD);
+	}
+	draw_softkeys(fv_sec_confirm ? "CONFIRM" : (is_r1 ? "Send" : "PIN"), "Back");
+}
+
 static void farm_draw_raw(void);
+static void fv_live_redraw(void);
 static void farm_draw_full(int full) { (void)full; farm_draw_raw(); }
 static uint32_t fv_live_sig;
 static uint32_t fv_dry_sig(void)		// 1.8-homestead17b: what the screen would show, as a number (nothing drawn)
@@ -1654,11 +2209,210 @@ static void farm_draw_raw(void)
 	case FV_ROT:         draw_rot(); break;
 	case FV_DF:          draw_df(); break;
 	case FV_DURESS_PIN:  draw_duress_pin(); break;
+	case FV_MESH:        draw_mesh(); break;
+	case FV_VRELAY:      draw_vrelay(); break;
+	case FV_GODARK:      draw_godark(); break;
+	case FV_REKEY:       draw_rekey(); break;
+	case FV_REACH:       draw_reach(); break;
+	case FV_PARKED:      draw_parked(); break;
+	case FV_RALLY:       draw_rally(); break;
+	case FV_SEC:         draw_sec(); break;
+	case FV_MISSED:      draw_missed(); break;
+	case FV_FLEETCHECK:  draw_fleetcheck(); break;
 	}
 }
 
+// ---- 1.8-homestead19e: Missed Calls ----
+
+int farm_ui_missed_active(void) { return ui_is_app(A_FARM) && fv_mode == FV_MISSED; }
+
+static void mc_name(const mc_t *e, char *out)
+{
+	contact_t c;
+	if (e->kind == MC_FM) { strcpy(out, "FM activity"); return; }
+	for (int i = 0; i < FARM_FLEET_N; i++)
+		if (farm_fleet_slot_id(i) == e->src) { out[0] = 'R'; out[1] = (char)('1' + i); out[2] = 0; return; }
+	if (contacts_find(e->src, &c) >= 0 && c.name[0]) {
+		strncpy(out, c.name, 17); out[17] = 0; return;
+	}
+	put_u(out, e->src, 1, ' ');
+}
+
+void farm_ui_missed_badge(char *out)
+{
+	const mc_t *e = mc_get(0);
+	out[0] = 0;
+	if (!e) return;
+	int n = mc_count();
+	char nm[20]; mc_name(e, nm);
+	char *p = put_s(out, "Missed");
+	if (n > 1) { *p++ = ' '; p = put_u(p, (uint32_t)n, 1, ' '); }
+	p = put_s(p, ": "); p = put_s(p, nm);
+	p = put_s(p, " - ");
+	uint32_t s = mc_age(e);
+	if (s < 60) put_s(p, "now");
+	else { p = put_u(p, s < 3600 ? s / 60 : s / 3600, 1, ' '); put_s(p, s < 3600 ? "m" : "h"); }
+}
+
+void farm_ui_open_missed(int from_home)
+{
+	if (from_home) open_app(A_FARM);
+	fv_mode = FV_MISSED;
+	fv_mc_home = (uint8_t)(from_home != 0);
+	mc_select_newest();
+	mc_view(1);
+	farm_draw();
+}
+
+static void mc_sync_view(void)
+{
+	if (farm_ui_missed_active() && !fv_mc_dark) {
+		if (mc_unseen()) mc_view(1);
+		else mc_view_keep();
+	} else mc_view(0);
+}
+
+static int mc_can_replay(const mc_t *e)
+{
+	farm_replay_info_t ri; farm_replay_info(&ri);
+	return e && (e->flags & MC_REPLAY) && ri.count >= FARM_REPLAY_MIN_FRAMES && ri.caller_id == e->src;
+}
+
+// 1.8-homestead19e: composite header and soft keys when these lists repaint, without clearing under the text
+static void fv19_header(const char *title, const char *sub)
+{
+	if (!ui_app_repainting() && !gfx_dry) gfx_fill(0, 0, SAFE_W, SAFE_H, C_BG);
+	if (!gfx_dry) status_bar();
+	// keep clear of the status bar above the title and of the separator below the subtitle
+	gfx_item_t a = { &f_big, (int16_t)(SAFE_W / 2 - gfx_text_w(&f_big, title) / 2), 19, C_TEXT, title };
+	gfx_item_t b = { &f_tiny, 10, 52, C_DIM, sub };
+	gfx_text_panel(0, 22, SAFE_W, 19 + f_big.h - 22, C_BG, &a, 1);
+	gfx_text_panel(0, 52, SAFE_W, f_tiny.h < 13 ? f_tiny.h : 13, C_BG, &b, 1);
+	gfx_fill(0, 65, SAFE_W, 1, C_SEP);
+}
+
+static void fv19_softkeys(const char *l, const char *r)
+{
+	if (!ui_app_repainting() && !gfx_dry) { draw_softkeys(l, r); return; }
+	gfx_item_t it[2] = {
+		{ &f_small, 12, 291, C_TEXT, l },
+		{ &f_small, (int16_t)(SAFE_W - 12 - gfx_text_w(&f_small, r)), 291, C_TEXT, r }
+	};
+	gfx_fill(0, 286, SAFE_W, 1, C_SEP);
+	gfx_text_panel(0, 287, SAFE_W, 33, C_BG, it, 2);
+}
+
+static void draw_missed(void)
+{
+	int n = mc_count(), opts = farm_mc_opts();
+	fv19_header("Missed Calls", n ? "PTT: talk back to selected" : "No missed calls");
+	for (int i = 0; i < MC_N; i++) {
+		int y = 69 + i * 34;
+		const mc_t *e = mc_get(i);
+		char l[48], t[32], d[64];
+		color_t bg = C_BG, fg = C_TEXT, df = C_DIM;
+		l[0] = t[0] = d[0] = 0;
+		if (e) {
+			int sel = i == mc_selected();
+			bg = sel ? FV_SEL : C_CARD;
+			fg = sel ? C_WHITE : C_TEXT;
+			df = sel ? C_WHITE : C_DIM;
+			mc_name(e, l);
+			uint32_t s = mc_age(e);
+			put_age_short(t, s * 1000u);
+			uint32_t k = (uint32_t)strlen(t);
+			strcpy(t + k, " ago");
+			char *p = put_s(d, radio_mc_channel(e, 0));
+			p = put_s(p, e->kind == MC_PRIVATE ? "  Private" : e->kind == MC_GROUP ? "  Group" :
+			             e->kind == MC_FM ? "  FM" : "  Call me");
+			if (e->clock != MC_NO_TIME) {
+				p = put_s(p, "  ");
+				put_hhmm(p, (uint8_t)(e->clock / 60), (uint8_t)(e->clock % 60));
+			}
+			if (mc_can_replay(e)) p = put_s(d + strlen(d), "  Play");
+			int tw = gfx_text_w(&f_tiny, t);
+			fit_dots(&f_small, l, SAFE_W - 40 - tw);
+			fit_dots(&f_tiny, d, SAFE_W - 32);
+			gfx_item_t it[3] = {
+				{ &f_small, 14, (int16_t)(y + 1), fg, l },
+				{ &f_tiny, (int16_t)(SAFE_W - 14 - tw), (int16_t)(y + 3), df, t },
+				{ &f_tiny, 14, (int16_t)(y + 18), df, d }
+			};
+			gfx_text_panel(8, y, SAFE_W - 16, 32, bg, it, 3);
+		} else gfx_fill(8, y, SAFE_W - 16, 32, C_BG);
+	}
+	gfx_text_panel(8, 240, SAFE_W - 16, 20, C_BG, (gfx_item_t[]){
+		{ &f_tiny, 10, 244, C_TEXT, (opts & 4) ? "1: Wake screen on missed call  ON" : "1: Wake screen on missed call  OFF" } }, 1);
+	gfx_text_panel(8, 262, SAFE_W - 16, 20, C_BG, (gfx_item_t[]){
+		{ &f_tiny, 10, 265, C_DIM, (opts & 8) ? "2: FM activity ON     #: Clear all" : "2: FM activity OFF    #: Clear all" } }, 1);
+	fv19_softkeys("OK: Replay", "Back");
+}
+
+static void missed_key(int k)
+{
+	const mc_t *e = mc_get(mc_selected());
+	if (k == K_BACK) {
+		if (farm_replay_playing()) { farm_replay_abort(); voice_stop(); }
+		fv_mode = FV_MENU;
+		mc_view(0);
+		if (fv_mc_home) { farm_leave(); ui_open_home(); }
+		else farm_draw();
+		fv_mc_home = 0;
+		return;
+	}
+	if (k == K_UP) mc_step(-1);
+	else if (k == K_DOWN) mc_step(1);
+	else if (k == K_HASH) {
+		if (farm_replay_playing()) { farm_replay_abort(); voice_stop(); }
+		mc_clear();
+	} else if (k == K_OK) {
+		if (farm_replay_playing()) { farm_replay_abort(); voice_stop(); }
+		else if (!mc_can_replay(e)) ui_toast("Not stored");
+		else if (rv.rx) ui_toast("Receiving: try again");
+		else if (!farm_replay_start()) ui_toast("Not stored");
+	} else if (k == K_1 || k == K_2) {
+		int bit = k == K_1 ? 4 : 8;
+		farm_mc_opts_set(farm_mc_opts() ^ bit);
+	}
+	fv_live_redraw();
+}
+
+// ---- 1.8-homestead19e: Fleet Check list ----
+static void draw_fleetcheck(void)
+{
+	int on = !(farm_check_opts() & 0x20), n = fc_count();
+	fv19_header("Fleet Check", on ? "On: rides on existing fleet data" : "Off");
+	int top = fv_fc_sel >= 6 ? fv_fc_sel - 5 : 0;
+	for (int row = 0; row < 6; row++) {
+		int i = top + row, y = 70 + row * 28;
+		const fc_entry_t *e = fc_get(i);
+		char t[64] = "";
+		color_t bg = e && i == fv_fc_sel ? FV_SEL : C_BG;
+		color_t fg = e && i == fv_fc_sel ? C_WHITE : e && e->diff ? C_ORANGE : C_TEXT;
+		if (e) fc_text(e, t);
+		else if (!n && row == 0) strcpy(t, "No fleet reports yet");
+		fit_dots(&f_small, t, SAFE_W - 32);
+		gfx_text_panel(8, y, SAFE_W - 16, 26, bg, (gfx_item_t[]){ { &f_small, 14, (int16_t)(y + 3), fg, t } }, 1);
+	}
+	gfx_text_panel(8, 250, SAFE_W - 16, 22, C_BG, (gfx_item_t[]){
+		{ &f_tiny, 10, 254, C_DIM, on ? "OK: turn Fleet Check Off" : "OK: turn Fleet Check On" } }, 1);
+	fv19_softkeys(on ? "Turn Off" : "Turn On", "Back");
+}
 void farm_key(int k)
 {
+	if (fv_mode == FV_FLEETCHECK) {
+		int n = fc_count();
+		if (k == K_BACK) { fv_mode = FV_MENU; farm_draw(); return; }
+		if (k == K_OK) {
+			farm_check_toggle(0x20);
+			if (farm_check_opts() & 0x20) fc_reset();
+			fv_fc_sel = 0;
+		} else if (k == K_UP && n) fv_fc_sel = (uint8_t)((fv_fc_sel + n - 1) % n);
+		else if (k == K_DOWN && n) fv_fc_sel = (uint8_t)((fv_fc_sel + 1) % n);
+		fv_live_redraw();
+		return;
+	}
+	if (fv_mode == FV_MISSED) { missed_key(k); return; }
 	if (fv_mode == FV_MENU) {
 		if (k == K_BACK) { ui_leave_app(); return; }
 		if (k == K_UP)   { fv_sel = (fv_sel + FV_MENU_N - 1) % FV_MENU_N; farm_draw(); return; }
@@ -1669,10 +2423,20 @@ void farm_key(int k)
 				FV_LINK, FV_GEOFENCE, FV_BREADCRUMBS, FV_DISTRESS,
 				FV_WAYPOINTS, FV_DAYLIGHT, FV_ECHO, FV_NIGHT,
 				FV_ACTIVITY, FV_WATCH, FV_COV, FV_FIND_PICK, FV_STAT_PICK,
-				FV_MOVE, FV_SPEED, FV_RANGE, FV_EMCON, FV_ROT, FV_DF, FV_DURESS_PIN
+				FV_MOVE, FV_SPEED, FV_RANGE, FV_EMCON, FV_ROT, FV_DF, FV_DURESS_PIN,
+				FV_MESH, FV_VRELAY, FV_GODARK, FV_REKEY,
+				FV_REACH, FV_PARKED, FV_RALLY, FV_SEC, FV_MISSED, FV_MENU, FV_FLEETCHECK
 			};
+			if (fv_sel == 34) {
+				farm_check_toggle(0x10);
+				gps_check_enable(!(farm_check_opts() & 0x10));
+				fv_live_redraw();
+				return;
+			}
+			if (fv_sel == 35) fv_fc_sel = 0;
 			fv_mode = map[fv_sel];
 			fv_distress_hold_ms = 0;
+			if (fv_mode == FV_MISSED) { farm_ui_open_missed(0); return; }
 			if (fv_mode == FV_LINK) {
 				uint32_t anc = farm_link_anchor_get();
 				tgt_t tgts[16]; int nt = collect_targets(tgts, 16);
@@ -2179,11 +2943,354 @@ void farm_key(int k)
 		}
 		return;
 	}
+
+	if (fv_mode == FV_MESH) {
+		if (k == K_BACK) { fv_mode = FV_MENU; farm_draw(); return; }
+		if (k == K_OK) { farm_mesh_set_on(!farm_mesh_is_on()); farm_draw(); return; }
+		if (k == K_UP) {
+			uint8_t h = farm_mesh_get_hops();
+			farm_mesh_set_hops(h < 4 ? (uint8_t)(h + 1) : 1);
+			farm_draw(); return;
+		}
+		if (k == K_DOWN) {
+			uint8_t h = farm_mesh_get_hops();
+			farm_mesh_set_hops(h > 1 ? (uint8_t)(h - 1) : 4);
+			farm_draw(); return;
+		}
+		return;
+	}
+
+	if (fv_mode == FV_VRELAY) {
+		if (k == K_BACK) { fv_mode = FV_MENU; farm_draw(); return; }
+		if (k == K_OK) { farm_vrelay_set_on(!farm_vrelay_is_on()); farm_draw(); return; }
+		return;
+	}
+
+	if (fv_mode == FV_GODARK) {
+		if (k == K_BACK) { fv_mode = FV_MENU; farm_draw(); return; }
+		if (k == K_OK) {
+			if (radio_farm_start_godark(0, 0)) toast_c("GO DARK sent (3x)", C_ORANGE);
+			else ui_toast("Need DMR channel");
+			farm_draw(); return;
+		}
+		if (k == K_STAR) {
+			if (radio_farm_start_godark(0, 1)) toast_c("SILENT GO DARK sent", C_RED);
+			else ui_toast("Need DMR channel");
+			farm_draw(); return;
+		}
+		if (k == K_HASH) {
+			if (radio_farm_start_godark(1, 0)) toast_c("GO LIGHT sent (3x)", C_GREEN);
+			else ui_toast("Need DMR channel");
+			farm_draw(); return;
+		}
+		if (k == K_UP || k == K_DOWN) {
+			static const uint8_t pres[4][3] = { {0, 21, 5}, {1, 21, 5}, {1, 22, 6}, {1, 20, 6} };
+			uint8_t on = 0, sh = 21, eh = 5;
+			farm_dark_sched_get(&on, &sh, &eh);
+			int ci = 0;
+			for (int i = 0; i < 4; i++) if (pres[i][0] == on && pres[i][1] == sh && pres[i][2] == eh) { ci = i; break; }
+			int ni = (ci + (k == K_UP ? 1 : 3)) % 4;
+			farm_dark_sched_set(pres[ni][0], pres[ni][1], pres[ni][2]);
+			farm_draw(); return;
+		}
+		return;
+	}
+
+	if (fv_mode == FV_REKEY) {
+		if (k == K_BACK) { fv_mode = FV_MENU; farm_draw(); return; }
+		if (k == K_UP || k == K_DOWN) {
+			static const uint16_t dp[5] = { 0, 7, 14, 30, 90 };
+			uint16_t cur = farm_key_rot_get(); int ci = 0;
+			for (int i = 0; i < 5; i++) if (dp[i] == cur) { ci = i; break; }
+			int ni = (ci + (k == K_UP ? 1 : 4)) % 5;
+			uint64_t utc_s = (gps.have_time && gps.tod_ok) ? farm_utc_epoch_s(2000 + gps.year, gps.month, gps.day, gps.hour, gps.minute, gps.second) : 0;
+			farm_key_rot_set(dp[ni], (uint32_t)(utc_s / 86400u));
+			farm_draw(); return;
+		}
+		if (k == K_HASH) {
+			radio_farm_abort_rekey();
+			toast_c("OTA Rekey aborted", C_ORANGE);
+			farm_draw(); return;
+		}
+		if (k == K_OK) {
+			farm_rekey_info_t rk; farm_rekey_info(&rk, 0, 0);
+			uint8_t next_slot = (uint8_t)((rk.active_slot + 1u) % FARM_KEY_SLOTS);
+			uint8_t next_kid = (uint8_t)(next_slot + 1u);
+			if (radio_farm_start_rekey(0x1Fu, next_slot, next_kid)) toast_c("OTA Rekey started", C_CYAN);
+			else ui_toast("Need DMR channel (non-EMCON)");
+			farm_draw(); return;
+		}
+		return;
+	}
+
+
+	if (fv_mode == FV_REACH) {
+		if (k == K_BACK) { fv_mode = FV_MENU; farm_draw(); return; }
+		if (k == K_OK) {
+			if (radio_farm_send_nbr_beacon()) toast_c("Neighbor beacon sent", C_CYAN);
+			else ui_toast("Need DMR channel (non-EMCON)");
+			farm_draw(); return;
+		}
+		return;
+	}
+
+	if (fv_mode == FV_PARKED) {
+		const farm_parked_t *pk = farm_parked_state();
+		if (pk->exit_confirm) {
+			int bcn = 0;
+			if (k == K_OK) {
+				farm_parked_base_exit_confirm(1, &bcn);
+				if (bcn) radio_farm_send_nbr_beacon();
+				toast_c("Exited Base Relay", C_ORANGE);
+				farm_draw(); return;
+			}
+			if (k == K_BACK) {
+				farm_parked_base_exit_confirm(0, 0);
+				farm_draw(); return;
+			}
+			return;
+		}
+		if (k == K_BACK) {
+			if (pk->state == FARM_PARK_ST_PROMPT) { farm_parked_prompt_answer(0, 0); farm_draw(); return; }
+			fv_park_ovr = 0;
+			fv_mode = FV_MENU; farm_draw(); return;
+		}
+		if (k == K_UP || k == K_DOWN) {
+			uint8_t m = farm_parked_get_mode();
+			m = (uint8_t)((m + (k == K_UP ? 3u : 1u)) % 4u);
+			farm_parked_set_mode(m);
+			if (m == FARM_PARK_BASE) radio_farm_send_nbr_beacon();
+			farm_draw(); return;
+		}
+		if (k == K_STAR) {
+			uint8_t p = (uint8_t)((farm_parked_get_tx_pwr() + 1u) % 3u);
+			farm_parked_set_tx_pwr(p);
+			farm_draw(); return;
+		}
+		if (k == K_1) {
+			int on = farm_bridge_is_on();
+			uint8_t vi = farm_bridge_vhf_idx(), ui = farm_bridge_uhf_idx();
+			if (!on) farm_bridge_set(1, 0, 2);
+			else if (vi == 0 && ui == 2) farm_bridge_set(1, 0, 3);
+			else if (vi == 0 && ui == 3) farm_bridge_set(1, 1, 2);
+			else if (vi == 1 && ui == 2) farm_bridge_set(1, 1, 3);
+			else farm_bridge_set(0, 0, 2);
+			farm_draw(); return;
+		}
+		if (k == K_2) {
+			farm_wx_set(!farm_wx_is_on(), farm_wx_ch_idx(), farm_wx_iv_min());
+			farm_draw(); return;
+		}
+		if (k == K_3) {
+			farm_wx_set(farm_wx_is_on(), (uint8_t)((farm_wx_ch_idx() + 1u) % FARM_NOAA_N), farm_wx_iv_min());
+			farm_draw(); return;
+		}
+		if (k == K_6) {	// 1.8-homestead19d
+			farm_fixed_pos_set(!farm_fixed_pos_on());
+			farm_draw(); return;
+		}
+		if (k == K_7) {	// 1.8-homestead19d
+			farm_stuck_ptt_set(!farm_stuck_ptt_on());
+			farm_draw(); return;
+		}
+		if (k == K_OK) {
+			int bcn = 0;
+			if (pk->state == FARM_PARK_ST_PROMPT) {
+				farm_parked_prompt_answer(1, &bcn);
+				if (bcn) radio_farm_send_nbr_beacon();
+				toast_c("Parked Relay ON", C_GREEN);
+				farm_draw(); return;
+			}
+			if (pk->is_base) {
+				farm_parked_base_exit_request();
+				farm_draw(); return;
+			}
+			uint8_t mph = (gps.fix && gps.speed_kmh10 > 0) ? (uint8_t)((gps.speed_kmh10 * 10u) / 161u) : 0u;
+			int r = farm_parked_manual_toggle(gps.fix, mph, fv_park_ovr, &bcn);
+			if (r < 0) {
+				fv_park_ovr = 1;
+				ui_toast("Moving >5mph: OK again to force");
+			} else {
+				fv_park_ovr = 0;
+				if (bcn) radio_farm_send_nbr_beacon();
+				toast_c(r ? "Relay Post ON" : "Relay Post OFF", r ? C_GREEN : C_ORANGE);
+			}
+			farm_draw(); return;
+		}
+		return;
+	}
+
+	if (fv_mode == FV_RALLY) {
+		const farm_rally_t *rl = farm_rally_state();
+		if (k == K_BACK) { fv_mode = FV_MENU; farm_draw(); return; }
+		if (rl->active) {
+			if (rl->is_sender && k == K_HASH) {
+				radio_farm_rally_stand_down();
+				toast_c("Stand Down sent", C_ORANGE);
+				farm_draw(); return;
+			}
+			return;
+		}
+		if (k == K_UP || k == K_DOWN) {
+			fv_ral_wp = (uint8_t)((fv_ral_wp + (k == K_UP ? 6u : 1u)) % 7u);
+			farm_draw(); return;
+		}
+		if (k == K_STAR) {
+			fv_ral_cd = (uint8_t)((fv_ral_cd + 1u) % 4u);
+			farm_draw(); return;
+		}
+		if (k == K_OK) {
+			static const uint8_t cds[4] = { 0, 5, 10, 15 };
+			if (radio_farm_start_rally(fv_ral_wp, cds[fv_ral_cd & 3])) toast_c("RALLY RECALL SENT", C_RED);
+			else ui_toast("Need valid WP/GPS & DMR (non-EMCON)");
+			farm_draw(); return;
+		}
+		return;
+	}
+
+	if (fv_mode == FV_SEC) {
+		if (farm_sec_is_stunned()) {
+			if (k == K_BACK && fv_spin_cnt > 0) { fv_spin_cnt--; farm_draw(); return; }
+			if (k >= K_0 && k <= K_9 && fv_spin_cnt < 4) {
+				fv_spin_buf[fv_spin_cnt++] = (char)('0' + (k - K_0));
+				if (fv_spin_cnt == 4) {
+					fv_spin_buf[4] = 0; fv_spin_cnt = 0;
+					if (farm_sec_unlock_pin(fv_spin_buf)) {
+						toast_c("Radio UNLOCKED", C_GREEN);
+					} else {
+						toast_c("Wrong PIN", C_RED);
+					}
+				}
+				farm_draw(); return;
+			}
+			return;
+		}
+		if (fv_panic_confirm) {
+			if (k == K_OK) {
+				fv_panic_confirm = 0;
+				radio_farm_panic_wipe();
+				toast_c("ZEROIZED", C_RED);
+				farm_draw(); return;
+			}
+			if (k == K_BACK) { fv_panic_confirm = 0; farm_draw(); return; }
+			return;
+		}
+		if (fv_spin_edit) {
+			if (k == K_BACK) {
+				if (fv_spin_cnt > 0) fv_spin_cnt--;
+				else fv_spin_edit = 0;
+				farm_draw(); return;
+			}
+			if (k >= K_0 && k <= K_9 && fv_spin_cnt < 4) {
+				fv_spin_buf[fv_spin_cnt++] = (char)('0' + (k - K_0));
+				if (fv_spin_cnt == 4) {
+					fv_spin_buf[4] = 0; fv_spin_cnt = 0;
+					if (fv_spin_edit == 1) {
+						memcpy(fv_spin_first, fv_spin_buf, 5);
+						fv_spin_edit = 2;
+					} else {
+						if (!memcmp(fv_spin_first, fv_spin_buf, 4)) {
+							farm_sec_set_pin(fv_spin_buf);
+							fv_spin_edit = 0;
+							toast_c("Stun PIN saved (hashed)", C_GREEN);
+						} else {
+							fv_spin_edit = 1;
+							ui_toast("PIN mismatch: try again");
+						}
+					}
+				}
+				farm_draw(); return;
+			}
+			return;
+		}
+		if (k == K_BACK) {
+			if (fv_sec_confirm) { fv_sec_confirm = 0; farm_draw(); return; }
+			fv_mode = FV_MENU; farm_draw(); return;
+		}
+		if (k == K_1) {
+			fv_spin_edit = 1; fv_spin_cnt = 0; fv_sec_confirm = 0;
+			farm_draw(); return;
+		}
+		if (k == K_2) {	// Homestead: mark this radio as the commander
+			farm_sec_set_commander(!farm_sec_is_commander());
+			fv_sec_confirm = 0;
+			farm_draw(); return;
+		}
+		if (k == K_3) {	// Homestead: choose which Private Call contact (R1..R5) is the commander
+			int cs = farm_sec_get_commander_slot(), pc = farm_fleet_private_count();
+			if (pc > FARM_FLEET_N) pc = FARM_FLEET_N;
+			cs = cs + 1;
+			if (cs >= pc) cs = -1;
+			farm_sec_set_commander_slot(cs);
+			fv_sec_confirm = 0;
+			farm_draw(); return;
+		}
+		if (k == K_UP || k == K_DOWN) {
+			// Target R2..R5 (indices 1..4)
+			fv_sec_tgt = (uint8_t)(1u + ((fv_sec_tgt - 1u + (k == K_UP ? 3u : 1u)) % 4u));
+			fv_sec_confirm = 0;
+			farm_draw(); return;
+		}
+		if (k == K_STAR) {
+			fv_sec_act = (uint8_t)(1u + (fv_sec_act % 4u));
+			fv_sec_confirm = 0;
+			farm_draw(); return;
+		}
+		if (k == K_OK) {
+			if (!farm_sec_is_commander()) {
+				ui_toast("Remote cmd: commander only");
+				farm_draw(); return;
+			}
+			if (!fv_sec_confirm) {
+				fv_sec_confirm = 1;
+				farm_draw(); return;
+			}
+			fv_sec_confirm = 0;
+			uint32_t tid = farm_fleet_slot_id(fv_sec_tgt < FARM_FLEET_N ? fv_sec_tgt : 1);
+			if (radio_farm_send_sec_cmd(tid, fv_sec_act)) toast_c("Security cmd sent", C_ORANGE);
+			else ui_toast("Send failed (need DMR/AES)");
+			farm_draw(); return;
+		}
+		return;
+	}
 }
 
 int farm_ui_key_intercept(int k)
 {
 	int handled = 0;
+	if (farm_sec_is_stunned()) {
+		if (!ui_is_app(A_FARM) || fv_mode != FV_SEC) {
+			fv_mode = FV_SEC;
+			ui_enter_app_view(A_FARM);
+		}
+		farm_key(k);
+		return 1;
+	}
+	if (fv_panic_confirm) {
+		if (!ui_is_app(A_FARM) || fv_mode != FV_SEC) {
+			fv_mode = FV_SEC;
+			ui_enter_app_view(A_FARM);
+		}
+		farm_key(k);
+		return 1;
+	}
+	if (farm_parked_is_locked()) {
+		farm_parked_wake_screen();
+		backlight(1);
+		return 1;
+	}
+	if (farm_parked_is_prompting() && !ui_is_app(A_FARM)) {
+		int bcn = 0;
+		if (k == K_OK) { farm_parked_prompt_answer(1, &bcn); if (bcn) radio_farm_send_nbr_beacon(); toast_c("Parked Relay ON", C_GREEN); return 1; }
+		if (k == K_BACK) { farm_parked_prompt_answer(0, 0); ui_toast("Relay declined"); return 1; }
+	}
+	if (farm_rally_state()->alert_active) {
+		farm_rally_dismiss_alert();
+		fv_mode = FV_RALLY;
+		ui_enter_app_view(A_FARM);
+		farm_draw();
+		return 1;
+	}
 	uint32_t df = 0;
 	if (farm_distress_rx_active(&df, 0, 0)) {
 		int is_dur = farm_distress_rx_is_duress();
@@ -2262,8 +3369,12 @@ int farm_ui_key_intercept(int k)
 	return handled;
 }
 
+void farm_ui_missed_lit(int lit) { fv_mc_dark = (uint8_t)!lit; }
+int farm_ui_missed_is_dark(void) { return fv_mc_dark; }
+
 void farm_ui_tick(uint32_t ms, int raw_key)
 {
+	mc_sync_view();
 	if (fv_cov_clr_arm && (fv_cov_clr_ms += ms) >= 3000u) fv_cov_clr_arm = 0;
 
 	// 0a. Covert Duress: Status Ping long-press 1 (COPY) >= 1.5 s (screen shows normal COPY!)
@@ -2459,6 +3570,12 @@ void farm_ui_tick(uint32_t ms, int raw_key)
 	// 5. Auto-Sunset Night Mode periodic check (every 10 s)
 	if ((fv_night_poll_ms += ms) >= 10000u) {
 		fv_night_poll_ms = 0;
+		if (gps.have_time && gps.tod_ok) {
+			int tot_m = (int)gps.hour * 60 + (int)gps.minute + current_tz_offset_min();
+			while (tot_m < 0) tot_m += 1440;
+			while (tot_m >= 1440) tot_m -= 1440;
+			farm_dark_sched_tick(1, tot_m / 60);
+		}
 		if (farm_night_get_mode() == FARM_NIGHT_AUTO && gps.have_time) {
 			int32_t la = gps.fix ? gps.lat_e5 : farm_wp_get(0)->lat_e5;
 			int32_t lo = gps.fix ? gps.lon_e5 : farm_wp_get(0)->lon_e5;
@@ -2540,6 +3657,51 @@ void farm_ui_tick(uint32_t ms, int raw_key)
 		}
 	}
 
+	// 5c. 1.8-homestead19: Local Panic Zeroize (hold # 3 s), Parked/Base hold-Back exit, Rally alert tone
+	if (raw_key == K_HASH && !farm_sec_is_stunned() && !fv_panic_confirm) {
+		if ((fv_panic_hold_ms += ms) >= 3000u) {
+			fv_panic_hold_ms = 0;
+			fv_panic_confirm = 1;
+			fv_mode = FV_SEC;
+			if (!ui_is_app(A_FARM)) ui_enter_app_view(A_FARM);
+			else farm_draw();
+			beep_tone(1800, 120); beep_done();
+		}
+	} else if (raw_key != K_HASH) {
+		fv_panic_hold_ms = 0;
+	}
+	if (raw_key == K_BACK && farm_parked_is_active()) {
+		if ((fv_park_back_ms += ms) >= 1500u) {
+			fv_park_back_ms = 0;
+			if (farm_parked_is_base()) {
+				farm_parked_base_exit_request();
+				fv_mode = FV_PARKED;
+				if (!ui_is_app(A_FARM)) ui_enter_app_view(A_FARM);
+				else farm_draw();
+			} else {
+				int bcn = 0;
+				farm_parked_exit(&bcn);
+				backlight(1);
+				if (bcn) radio_farm_send_nbr_beacon();
+				toast_c("Parked Relay OFF", C_ORANGE);
+			}
+		}
+	} else if (raw_key != K_BACK) {
+		fv_park_back_ms = 0;
+	}
+
+	{
+		uint32_t wsrc = 0; uint8_t wch = 6;
+		if (farm_wx_take_rx_alert(&wsrc, &wch)) {
+			beep_tone(1050, 220); beep_tone(1500, 180); beep_done();
+			uint32_t hz = farm_noaa_hz[wch < FARM_NOAA_N ? wch : 6];
+			char w[64], *p = put_s(w, "NOAA WX ALERT (");
+			p = put_u(p, hz / 1000000u, 1, ' '); *p++ = '.';
+			p = put_u(p, (hz % 1000000u) / 1000u, 3, '0'); put_s(p, ")");
+			toast_c(w, C_RED);
+			ui_overlay_hold(4500);
+		}
+	}
 	// 6. Live screen refreshes (Find Radio, Link Check, Distress countdown, Waypoint Guide, homestead14 views)
 	if (ui_is_app(A_FARM)) {
 		if (fv_mode == FV_FIND_LIVE) {
@@ -2549,7 +3711,7 @@ void farm_ui_tick(uint32_t ms, int raw_key)
 				farm_draw();
 				fv_live_ms = 0;
 			} else if ((fv_live_ms += ms) >= 500u) { fv_live_ms = 0; fv_live_redraw(); }
-		} else if (fv_mode == FV_LINK || fv_mode == FV_DISTRESS || fv_mode == FV_WP_GUIDE || fv_mode == FV_REPLAY || fv_mode == FV_BATTERY || fv_mode == FV_RFI || fv_mode == FV_HOMING || fv_mode == FV_MOVE || fv_mode == FV_SPEED || fv_mode == FV_RANGE || fv_mode == FV_ROT || fv_mode == FV_DF) {
+		} else if (fv_mode == FV_LINK || fv_mode == FV_DISTRESS || fv_mode == FV_WP_GUIDE || fv_mode == FV_REPLAY || fv_mode == FV_BATTERY || fv_mode == FV_RFI || fv_mode == FV_HOMING || fv_mode == FV_MOVE || fv_mode == FV_SPEED || fv_mode == FV_RANGE || fv_mode == FV_ROT || fv_mode == FV_DF || fv_mode == FV_MESH || fv_mode == FV_VRELAY || fv_mode == FV_GODARK || fv_mode == FV_REKEY || fv_mode == FV_REACH || fv_mode == FV_PARKED || fv_mode == FV_RALLY || fv_mode == FV_SEC || fv_mode == FV_MISSED || fv_mode == FV_FLEETCHECK) {
 			if ((fv_live_ms += ms) >= 500u) { fv_live_ms = 0; fv_live_redraw(); }
 		}
 	}

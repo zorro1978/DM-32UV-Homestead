@@ -8,7 +8,7 @@
 # DMRGateway.ini's Base=64000 (Base+4000+nnn links XLXnnn, Base+1..26 module A..Z, Base unlinks, Base+1000 status).
 sim=${SIM:-build/sim}; fails=0
 dn() { i=0; s=""; while [ $i -lt $1 ]; do s="$s down"; i=$((i+1)); done; echo "$s"; }
-run() { SIM_FLASH=/nonexistent SIM_POKE="v0=1,f=1,d=3136001" $sim "vfo:438500000 open:245 $1 gwtx" /tmp/xlx_test.rgb565 | grep -o '|[0-9]*p*|' | tr -d '\n'; }
+run() { SIM_FLASH=/nonexistent SIM_POKE="v0=1,f=1,d=3136001" $sim "vfo:438500000 open:243 $1 gwtx" /tmp/xlx_test.rgb565 | grep -o '|[0-9]*p*|' | tr -d '\n'; }
 check() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1: got $2, want $3"; fails=$((fails+1)); fi; }
 check "unlink: 4000"                       "$(run "$(dn 1) ok")"             "|4000p|"
 check "link status: 5000"                  "$(run "$(dn 2) ok")"             "|5000p|"

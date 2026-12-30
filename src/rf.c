@@ -237,7 +237,7 @@ static void speaker(int on)	// the receiver's audio to the speaker, amplifier on
 		if (section == 'B') fd_wr(0x28, 0x0B40);
 	} else {
 		pin_out(PIN_SPK_SRC, on);
-		pin_out(PIN_AUDIO_SEL, !on && !vox_route);
+		pin_out(PIN_AUDIO_SEL, !on && !vox_route && !dmr_mode);
 		if (section == 'B') fd_wr(0x28, on ? 0x0B40 : 0x0A40);	// section B's receive gate
 	}
 	if (on) pin_out(PIN_AMP, 1);
@@ -701,18 +701,21 @@ int rf_tx_on(uint32_t hz, int wide, int power, int tone, uint16_t value)
 	}
 	r24 = fd_rd(0x24);			// the tone decoder's input: cleared for TX, back at RX
 	fd_wr(0x24, 0x0000);
-	if (cal_valid()) fd_wr(0x40, (uint16_t)((section == 'B' ? 0x3480 : 0x3400) + cal_reg40(hz)));
+	if (cal_valid()) {
+		uint8_t r40 = cal_reg40(hz);
+		if (r40 && r40 != 0xFF) fd_wr(0x40, (uint16_t)((section == 'B' ? 0x3480 : 0x3400) + r40));
+	}
 	c7_tx_tone(0, 0);			// 1.2.1: nothing from the HR_C7000 under it
 	c7_fm_tx(wide);
 	pin_out(PIN_AUDIO_SEL, 1);		// the mic to the analog FM path
 	spk_last = -1;
 	fd_wr(0x43, wide ? 0x3028 : (section == 'B' ? 0x3048 : 0x4008));
 	fd_wr(0x52, 0x028F);			// 1.2.1: on both sections, as the stock firmware at every switch to TX (the tail off)
+	fd_wr(0x50, 0xBB18);			// TX audio muted while the synthesizer locks (#317)
 	if (section == 'B') { fd_wr(0x37, 0x9D1F); fd_wr(0x30, 0x0200); }
 	fd_wr(0x30, 0xC1FE);			// TX on
-	fd_wr(0x50, 0x3B18);			// TX audio on
 	delay_ms(1);
-	if (!locked(10)) {			// the synthesizer must lock on the TX frequency, or the PA stays off
+	if (!locked(25)) {			// the synthesizer must lock on the TX frequency, or the PA stays off
 		fd_wr(0x50, 0xBB18); c7_fm_idle(); fd_wr(0x30, 0x0000);
 		fd_wr(0x24, r24);
 		rf.pll_fail++;
@@ -720,6 +723,7 @@ int rf_tx_on(uint32_t hz, int wide, int power, int tone, uint16_t value)
 		rf_tune_tone(cur_hz, cur_wide, t, d);
 		return 0;
 	}
+	fd_wr(0x50, 0x3B18);			// TX audio on once locked (#317)
 	DAC_PD &= ~0x02u;			// DAC B powered
 	pin_out(uhf ? PIN_UHF_PA : PIN_VHF_PA, 1);
 	ramp(0, tx_drive, 25, 200);		// 5 ms up: no key-up splatter
@@ -828,10 +832,14 @@ void rf_dmr_b_reset(void)
 {
 	if (section != 'B' || !dmr_mode) return;
 	if (dmr_tx_hz && dmr_tx_hz != dmr_rx_hz) set_freq(dmr_rx_hz);
-	fd_wr(0x30, 0x0000); state_rx();
+	fd_wr(0x30, 0x0000);
+	fd_wr(0x47, 0x6943);
+	state_rx();
+	if (b_af) fd_wr(0x47, 0x0140);
+	fd_wr(0x3F, 0x0000);
 	pin_set(dmr_rx_hz >= UHF_FROM ? PIN_UHF_LNA : PIN_VHF_LNA, 1);
 }
-void rf_dmr_tx_setup(uint32_t tx_hz, int power) { if (IN_220(tx_hz) && power > 1) power = 1; dmr_tx_hz = tx_hz; dmr_drive = cal_drive(tx_hz, power); rf_dmr_b_reset(); }
+void rf_dmr_tx_setup(uint32_t tx_hz, int power) { if (IN_220(tx_hz) && power > 1) power = 1; dmr_tx_hz = tx_hz; dmr_drive = cal_drive(tx_hz, power); pin_out(PIN_AUDIO_SEL, 0); spk_last = -1; rf_dmr_b_reset(); }
 void rf_tx_set_power(int power)
 {
 	if (power < 0) power = 0;
@@ -879,9 +887,13 @@ int rf_dmr_key(int on)
 			fd_wr(0x47, (uint16_t)(fd_rd(0x47) & ~0x0F00));
 			fd_wr(0x37, 0x1D0F); fd_wr(0x52, 0x028F);
 		}
-		if (dmr_tx_hz != dmr_rx_hz) { if (!(section == 'A' && dmr_mode)) set_freq(dmr_tx_hz); }
-		else if (section != 'B') fd_wr(0x30, 0x0000);
-		if (section == 'B') { fd_wr(0x52, 0x028F); fd_wr(0x30, 0xC1FE); } else fd_wr(0x30, 0xC1FE);	// B: no idle step
+		if (dmr_tx_hz != dmr_rx_hz) {
+			if (!(section == 'A' && dmr_mode)) {
+				set_freq(dmr_tx_hz);
+				if (section == 'B') { fd_wr(0x47, (uint16_t)(fd_rd(0x47) & ~0x0F00)); fd_wr(0x37, 0x9D1F); fd_wr(0x30, 0x0200); }
+			}
+		} else if (section != 'B') fd_wr(0x30, 0x0000);
+		if (section == 'B') { fd_wr(0x52, 0x028F); fd_wr(0x30, 0xC1FE); } else fd_wr(0x30, 0xC1FE);	// B simplex: no idle step; B split: 0x0200 step after set_freq (#302)
 		fd_wr(0x50, 0x3B18);
 		// the synthesizer needs a moment after switching to TX (reading it at once failed now and then, and in the
 		// continuous modes one failed read left the whole transmission without the PA): up to 3 ms for the lock
@@ -913,7 +925,11 @@ int rf_dmr_key(int on)
 			fd_wr(0x30, 0x0000); fd_wr(0x30, 0xBFF1);
 			fd_wr(0x47, 0x0140); fd_wr(0x3F, 0x0000);	// the AF output back to the HR_C7000
 		}
-		else if (dmr_tx_hz != dmr_rx_hz) { set_freq(dmr_rx_hz); state_rx(); }
+		else if (dmr_tx_hz != dmr_rx_hz) {
+			set_freq(dmr_rx_hz);
+			if (section == 'B') { fd_wr(0x47, 0x6943); state_rx(); if (b_af) fd_wr(0x47, 0x0140); fd_wr(0x3F, 0x0000); }
+			else state_rx();
+		}
 		else if (section == 'B') fd_wr(0x30, 0xBFF1);		// B: straight back to receive
 		else { fd_wr(0x30, 0x0000); fd_wr(0x30, 0xBFF1); }
 		pin_set(dmr_rx_hz >= UHF_FROM ? PIN_UHF_LNA : PIN_VHF_LNA, 1);

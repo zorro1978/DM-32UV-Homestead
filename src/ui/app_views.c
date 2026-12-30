@@ -14,7 +14,6 @@
 #include "clock.h"
 #include "diagnostics.h"
 #include "fm.h"
-#include "games.h"
 #include "monitors.h"
 #include "navigation.h"
 #include "receiver_tools.h"
@@ -87,7 +86,6 @@ static const ui_app_view_t views[A_NONE] = {
 	[A_DMRCHK] = { dmr_check_draw, dmrchk_key },
 	[A_FCOUNT] = { fcount_draw, fcount_key },
 	[A_FM] = { fm_draw, fm_key },
-	[A_GAME] = { games_draw, games_key },
 	[A_GPS] = { gps_draw, gps_key },
 	[A_HUNT] = { hunt_draw, hunt_key },
 	[A_P25] = { p25_monitor_draw, p25_key },
@@ -102,7 +100,6 @@ static const ui_app_view_t views[A_NONE] = {
 void ui_app_draw(ui_app_t app, ui_list_t *list)
 {
 	if (app == A_SAT) { sats_draw(list); return; }
-	if (app == A_VOR) { vor_draw(list); return; }
 	if ((unsigned)app >= A_NONE || !views[app].draw) return;
 	views[app].draw();
 }
@@ -110,7 +107,6 @@ void ui_app_draw(ui_app_t app, ui_list_t *list)
 void ui_app_key(ui_app_t app, ui_list_t *list, int key)
 {
 	if (app == A_SAT) { sats_key(list, key); return; }
-	if (app == A_VOR) { vor_key(list, key); return; }
 	if ((unsigned)app >= A_NONE || !views[app].key) return;
 	views[app].key(key);
 }

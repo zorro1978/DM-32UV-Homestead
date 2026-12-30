@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // WaveX DM-32 simulator: the firmware's screens on a PC. Usage: sim "key key ..." out.rgb565
 // Keys: 0-9 * # ok back up down p1 p2 sk1 sk2. Writes the 240 x 320 panel as RGB565, little endian.
+void ui_demo_open(int);
+#include "../src/missed.h"
+#include "../src/farm.h"
+#include "../src/fleetcheck.h"
+#include "../src/ui/route.h"
 #include "../src/fmpre.h"
 #include "../src/pcread.h"
 #include "../src/flash.h"
@@ -397,6 +402,7 @@ int main(int argc, char **argv)
 				continue;
 			}
 			if (!strcmp(t, "PTT")) { ui_ptt(1); continue; }
+			if (!strcmp(t, "abzone")) { const char *home_other_zone(void); printf("%s %s / %s %s|", radio_is_vfo() ? "VFO" : zone_name(radio_zone()), rv.name, home_other_zone(), rv.b_name); continue; }	// tests: the zone and name on the upper and the lower home card (PR #310)
 			if (!strcmp(t, "rvab")) { printf("%d %s %u %d sq%d / %s %u %d t%u|", rv.dual, rv.name, (unsigned)rv.hz, rv.mode, rv.sq, rv.b_name, (unsigned)rv.b_hz, rv.b_mode, (unsigned)rv.b_tone); continue; }	// tests: dual watch and the two sides
 			if (!strcmp(t, "rfhz")) { printf("%u %d %d|", (unsigned)rf.hz, rv.mode, rv.tx); continue; }	// tests: the receiver's frequency, the mode, transmitting
 			if (!strncmp(t, "set:", 4)) { void ui_demo_setting(int, int); const char *c = strchr(t, ','); ui_demo_setting(atoi(t + 4), c ? atoi(c + 1) : 0); continue; }	// tests: a Settings row (number, value)
@@ -439,6 +445,40 @@ int main(int argc, char **argv)
 				continue;
 			}
 			int k = key_of(t);
+			if (!strcmp(t, "j19e:calls")) {	// 1.8-homestead19e screenshot data
+				mc_t e; memset(&e, 0, sizeof e);
+				e.zone = MC_VFO; e.hz = e.tx = 146520000; e.clock = MC_NO_TIME;
+				e.src = 1000002; e.dst = 9; e.kind = MC_GROUP; mc_data(&e, 0, 0);
+				mc_tick(120000, 0, 0, 0, 0);
+				e.src = 1000003; e.dst = 1000001; e.kind = MC_PRIVATE; mc_data(&e, 0, 0);
+				mc_tick(240000, 0, 0, 0, 0);
+				(void)mc_wake_take(); ui_tick(1000); ui_redraw(); continue;
+			}
+			if (!strcmp(t, "j19e:state")) {
+				printf("j19e calls=%d unseen=%d selected=%d gps=%d\n", mc_count(), mc_unseen(), mc_selected(), gps_check_suspect()); continue;
+			}
+			if (!strcmp(t, "j19e:gps")) {
+				gps_tick(1000);
+				const char *l = "$GNRMC,083016.00,V,,,,,,,061226,,,N*6E\r\n";
+				for (const char *q = l; *q; q++) gps_byte(*q);
+				ui_tick(1000); ui_redraw(); continue;
+			}
+			if (!strcmp(t, "j19e:farm")) { ui_demo_open(200 + A_FARM); continue; }
+			if (!strcmp(t, "j19e:fleet")) {
+				fc_record(1, 0, 0); fc_record(2, 0, FC_CC); fc_record(3, 2, FC_KEY);
+				char note[64]; while (fc_notice(note)) {}
+				ui_demo_open(200 + A_FARM);
+				ui_key(K_UP); ui_tick(10); ui_key(K_OK); ui_tick(10);
+				continue;
+			}
+			if (!strcmp(t, "h4:rally")) {	// homestead4 screenshot data: a rally sent, with demo replies
+				farm_wp_set(0, 4071280, -7400600);
+				farm_rally_start(1000001, 0, 10, 4071280, -7400600, 1);
+				farm_rally_on_status(1000002, 1, 3);
+				farm_rally_on_status(1000003, 1, 2);
+				farm_rally_on_status(1000004, 1, 1);
+				ui_redraw(); continue;
+			}
 			if (!strcmp(t, "watchkeys")) { fl_keys = 1; continue; }
 			if (!strcmp(t, "flkreset")) { fl_px = 0; fl_ticks = 0; continue; }	// tests: what blinked while setting up is not counted
 			if (k) {
@@ -448,7 +488,7 @@ int main(int argc, char **argv)
 			}
 			// a key that can wait to see whether it is held (the side keys, P1 / P2) acts when it is let go: one tick
 			// with no key down, so that "sk1 sk1 sk1" is three presses as on the radio and not one held key
-			if (k == K_SK1 || k == K_SK2 || k == K_P1 || k == K_P2) { radio_tick(10); ui_tick(10); }
+			if (k == K_SK1 || k == K_SK2 || k == K_P1 || k == K_P2 || (k == K_OK && mc_count())) { radio_tick(10); ui_tick(10); }
 		}
 	}
 	FILE *f = fopen(argc > 2 ? argv[2] : "out.rgb565", "wb");

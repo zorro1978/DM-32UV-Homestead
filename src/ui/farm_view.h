@@ -13,4 +13,9 @@ void farm_ui_open_link_check(uint32_t dst);
 void farm_ui_open_homing(uint32_t dst);
 void farm_ui_toggle_replay(void);
 int farm_ui_key_intercept(int k);	// returns 1 if a key handled Distress ACK / RFI hop / beacon / alert
-void farm_ui_open_mode(int mode);	// for UI verification harness
+void farm_ui_open_mode(int mode);
+void farm_ui_open_missed(int from_home);	// 1.8-homestead19e
+int farm_ui_missed_active(void);
+void farm_ui_missed_lit(int lit);
+int farm_ui_missed_is_dark(void);
+void farm_ui_missed_badge(char *out);	// for UI verification harness

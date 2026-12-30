@@ -5,8 +5,8 @@
 sim=${SIM:-build/sim}; fails=0; n=0
 run() { SIM_CODEC=1 SIM_FLASH=/nonexistent $sim "$1" /tmp/privcall_test.rgb565 2>/dev/null | tr '\n' ' ' | sed 's/ $//'; }
 check() { n=$((n+1)); if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1"; echo "  got  $2"; echo "  want $3"; fails=$((fails+1)); fi; }
-DIAL="open:226 t:100 2 t:20 3 t:20 2 t:20 9 t:20 9 t:20 9 t:20 9 t:20"
+DIAL="open:225 t:100 2 t:20 3 t:20 2 t:20 9 t:20 9 t:20 9 t:20 9 t:20"
 check "DMR VFO: P2 calls 2329999 privately, PTT sends to it" "$(run "t:200 myid:2321234 vfo:438000000 vfomode:1 t:300 $DIAL p2 t:300 PTT t:300 gwtx")" "|2329999p|"
-check "  a talk group (P1) after it: a group call again" "$(run "t:200 myid:2321234 vfo:438000000 vfomode:1 t:300 $DIAL p2 t:300 open:226 t:100 9 t:20 1 t:20 p1 t:300 PTT t:300 gwtx")" "|91|"
+check "  a talk group (P1) after it: a group call again" "$(run "t:200 myid:2321234 vfo:438000000 vfomode:1 t:300 $DIAL p2 t:300 open:225 t:100 9 t:20 1 t:20 p1 t:300 PTT t:300 gwtx")" "|91|"
 check "FM VFO: P2 says a DMR channel is needed, no call" "$(run "t:200 myid:2321234 vfo:145500000 t:300 $DIAL p2 t:300 txst")" "0|"
 echo "$n checks, $fails failed"; [ $fails = 0 ]

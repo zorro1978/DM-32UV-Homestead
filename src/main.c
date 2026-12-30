@@ -8,11 +8,15 @@
 #include "board.h"
 #include "gfx.h"
 #include "gps.h"
+#include "voice.h"
 #include "rf.h"
 #include "radio.h"
 #include "farm.h"
 #include "dmr.h"
 #include "led.h"
+#include "missed.h"
+#include "ui/fm.h"
+#include "ui/farm_view.h"
 #include "port.h"
 #include "version.h"
 #include "cal.h"
@@ -135,6 +139,7 @@ void knob_sample(void)
 	if (d) knob_pend += d;
 	gps_sample();
 }
+static void mc_auto_wake_cancel(void);
 static void panel_poll_knob(front_panel_t *panel)
 {
 	knob_sample();
@@ -142,6 +147,7 @@ static void panel_poll_knob(front_panel_t *panel)
 	if (!n) return;
 	knob_pend = 0;
 	panel->idle_ms = 0;
+	mc_auto_wake_cancel();
 	if (!panel_wake(panel)) ui_knob_n(n);
 }
 
@@ -155,14 +161,18 @@ static int panel_scan(front_panel_t *panel)
 	else if (++panel->ptt_scans >= 2) {
 		panel->ptt_down = down;
 		panel->ptt_scans = 0;
-		if (down) panel_wake(panel);
+		if (down) { mc_interact(); panel_wake(panel); }
 		ui_ptt(down);
 	}
 	return key == K_PTT ? K_NONE : key;
 }
 
+static uint8_t mc_auto_wake;
+static void mc_auto_wake_cancel(void) { mc_auto_wake = 0; }
+static uint16_t mc_auto_ms;
 static void panel_update_backlight(front_panel_t *panel, int key, uint32_t ms)
 {
+	int mc_w = mc_wake_take();
 	uint32_t limit = ui_backlight_ms();
 	// 1.8-homestead9: a received signal also wakes the screen when When idle is Dark (as with Dim + signal), and while the
 	// signal is there the idle timer is held, so a long call doesn't go dark and light again (flicker)
@@ -171,7 +181,18 @@ static void panel_update_backlight(front_panel_t *panel, int key, uint32_t ms)
 	int wake_rx = emcon ? 0 : (ui_wake_on_signal() || ui_idle_dark());
 	if (rv.rx && wake_rx) { if (!panel->lit) panel_wake(panel); panel->idle_ms = 0; }
 	if (ui_pc_active()) { panel->idle_ms = 0; panel_wake(panel); }
-	if (ui_page_wake()) { panel_wake(panel); panel->idle_ms = 0; }
+	if (mc_w && !panel->lit && (farm_mc_opts() & 4) && !emcon && !farm_night_is_active() && !farm_parked_is_locked()) {
+		panel_wake(panel); panel->idle_ms = 0;
+		mc_auto_wake = 1; mc_auto_ms = 0;
+	}
+	if (ui_page_wake()) { panel_wake(panel); panel->idle_ms = 0; mc_auto_wake = 0; }
+	if (mc_auto_wake) {
+		if (key != K_NONE || panel->ptt_down || (rv.rx && wake_rx) || !panel->lit || ui_pc_active()) mc_auto_wake = 0;
+		else if ((mc_auto_ms = (uint16_t)(mc_auto_ms + ms)) >= 5000u || emcon) {
+			mc_auto_wake = 0;
+			panel->lit = 0; backlight(0);
+		}
+	}
 	if (key != K_NONE || panel->ptt_down) panel->idle_ms = 0;
 	else {
 		panel->idle_ms += ms;
@@ -184,7 +205,8 @@ static void panel_update_leds(const front_panel_t *panel, uint32_t ms)
 	static int g_on, r_on;
 	int f = ui_led_flags(), g, r;
 	led_in_t in = { (uint8_t)ui_led_mode(), rv.tx, rv.rx, rv.blocked, (uint8_t)(f & 1), (uint8_t)((f >> 1) & 1), (uint8_t)radio_scanning(),
-		(uint8_t)(rv.battery_mv && rv.battery < 15), (uint8_t)panel->lit };
+		(uint8_t)(rv.battery_mv && rv.battery < 15), (uint8_t)panel->lit,
+		(uint8_t)mc_led(farm_emcon_is_on(), farm_night_is_active()) };
 	led_step(&in, ms, &g, &r);
 	if (farm_emcon_is_on()) { g = 0; r = 0; }
 	if (r != r_on) { r_on = r; pin_out(PIN_LED_RED, r); }
@@ -197,6 +219,7 @@ static void panel_dispatch_key(front_panel_t *panel, int key, uint32_t ms)
 		panel->held_key = key;
 		panel->key_scans = 0;
 	} else if (key != K_NONE && ++panel->key_scans == 2) {
+		mc_interact();		// also the key that only wakes a dark screen
 		if (!panel_wake(panel)) ui_key(key);
 		panel->held_ms = 0;
 	} else if (key == K_UP || key == K_DOWN || key == K_P1 || key == K_P2) {
@@ -232,6 +255,7 @@ int main(void)
 	port_init();		// the cable: PC link, hotspot or KISS
 	read_battery();
 	gps_power(ui_gps_on());
+	voice_tick = gps_sample; voice_init();	// #282 (PR #287): the GPS read every 2 ms, whatever the main loop is at
 	ui_redraw();
 	backlight(1);
 	// 1.1: a restart after a crash says so; the watchdog (Settings > Watchdog) unless SK2 is held at power-on
@@ -282,6 +306,9 @@ int main(void)
 		settings_tick(dt);
 		msgkeep_tick(dt);
 		int key = panel_scan(&panel);
+		// before the backlight update: a call that arrives on a dark screen counts as missed, though RX then lights it
+		radio_mc_tick(dt, !panel.lit, fm_playing());
+		farm_ui_missed_lit(panel.lit);
 		panel_update_backlight(&panel, key, dt);
 		panel_update_leds(&panel, dt);
 		if (key != K_NONE || panel.ptt_down || rv.rx) apo_ms = 0;

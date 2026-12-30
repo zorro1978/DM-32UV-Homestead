@@ -161,7 +161,18 @@ int sim_ch_hit(uint32_t a, uint32_t n)
 }
 // your DMR contacts (contacts.c): one sector, empty at the start of each run
 static unsigned char sim_ct[4096]; static int sim_ct_init;
-static int sim_ct_hit(uint32_t a, uint32_t n) { if (!sim_ct_init) { memset(sim_ct, 0xFF, sizeof sim_ct); sim_ct_init = 1; } return a >= 0xFBC000u && a + n <= 0xFBD000u; }
+static int sim_ct_hit(uint32_t a, uint32_t n) { if (!sim_ct_init) { memset(sim_ct, 0xFF, sizeof sim_ct); sim_ct_init = 1;
+#ifndef WASM
+		if (getenv("SIM_DEMO_FLEET")) {	// homestead4 pictures: five demo Private Call contacts, R1..R5, IDs 1000001..1000005
+			memcpy(sim_ct, "WXCT", 4); sim_ct[4] = 5; sim_ct[5] = 0; sim_ct[6] = 16; sim_ct[7] = 0;
+			for (int i = 0; i < 5; i++) {
+				unsigned char *r = sim_ct + 16 + 16 * i; uint32_t id = 1000001u + (uint32_t)i;
+				r[0] = (unsigned char)id; r[1] = (unsigned char)(id >> 8); r[2] = (unsigned char)(id >> 16); r[3] = 1;
+				r[4] = 'R'; r[5] = (unsigned char)('1' + i); r[6] = 0;
+			}
+		}
+#endif
+	} return a >= 0xFBC000u && a + n <= 0xFBD000u; }
 int sim_ct_read(uint32_t a, void *b, uint32_t n) { if (!sim_ct_hit(a, n)) return 0; memcpy(b, sim_ct + (a - 0xFBC000u), n); return 1; }
 static unsigned char sim_fcov[4096]; static int sim_fcov_init;
 static int sim_fcov_hit(uint32_t a, uint32_t n) { if (!sim_fcov_init) { memset(sim_fcov, 0xFF, sizeof sim_fcov); sim_fcov_init = 1; } return a >= 0x748000u && a + n <= 0x749000u; }
@@ -211,6 +222,8 @@ void dmr_start(uint32_t hz, int cc, int ts) { sim_dmr = 1; at = hz;	/* EA7JRS: t
 	dmr_call.seq++; }
 void dmr_stop(void) { sim_dmr = 0; }
 int dmr_active(void) { return sim_dmr; }
+uint32_t dmr_mic_loud_age_ms(void) { return 0xFFFFFFFFu; }	// 1.8-homestead19d (stuck-PTT detector; no mic in the simulator)
+void dmr_mic_loud_reset(void) {}
 static int sim_dmrtx;
 uint32_t sim_gw_dst; int sim_gw_grp;	// APRS+: the last destination sent (gateway tests)
 int sim_dmr_keys, sim_dmr_pos;	// 1.8 test10 (wavex-uv32 #203): tests: DMR voice key-ups, positions sent
@@ -308,6 +321,7 @@ void dpmrtx_stop(void) { sim_tx = 0; } int dpmrtx_chunk(uint8_t o[36]) { return 
 void nxdn_start_rate(int r) {}
 void c7_dtmf(uint16_t l, uint16_t h) {} void c7_mic_pcm(int on) {}
 void voice_out(const int16_t *p) {}
+void voice_beep(const int16_t *p) { (void)p; }
 int voice_room(void) { return 1; }
 int voice_room_frames(int frames) { (void)frames; return 1; }
 void voice_idle_check(void) {}
@@ -427,3 +441,46 @@ void rf_dcs_probe(uint16_t code) { dcs_asked = code; }
 int rf_dcs_probe_read(void) { return dcs_asked ? sim_dcs_way : 0; }
 void rf_sub_scan(int on) { (void)on; }
 int rf_sub_scan_read(uint16_t *v) { (void)v; return 0; }
+
+// 1.8-homestead18 simulator stubs
+int dmr_send_mesh_relay(uint32_t tx_hz, int power, uint32_t my_id, uint32_t orig_src, uint32_t orig_dst,
+                        int is_group, uint32_t msg_id, uint8_t hops_left, const uint8_t *inner, uint8_t inner_len)
+{ (void)tx_hz; (void)power; (void)my_id; (void)orig_src; (void)orig_dst; (void)is_group; (void)msg_id; (void)hops_left; (void)inner; (void)inner_len; return 1; }
+int dmr_send_mesh_receipt(uint32_t tx_hz, int power, uint32_t my_id, uint32_t dst, uint32_t msg_id, uint8_t hops)
+{ (void)tx_hz; (void)power; (void)my_id; (void)dst; (void)msg_id; (void)hops; return 1; }
+int dmr_send_godark(uint32_t tx_hz, int power, uint32_t src, uint8_t seq, int go_light, int silent, int is_ack, uint32_t dst)
+{ (void)tx_hz; (void)power; (void)src; (void)seq; (void)go_light; (void)silent; (void)is_ack; (void)dst; return 1; }
+int dmr_send_rekey_offer(uint32_t tx_hz, int power, uint32_t src, uint32_t dst, uint8_t sess, uint8_t slot, uint8_t kid,
+                         const uint8_t kcv[3], const uint8_t key[32])
+{ (void)tx_hz; (void)power; (void)src; (void)dst; (void)sess; (void)slot; (void)kid; (void)kcv; (void)key; return 1; }
+int dmr_send_rekey_ack(uint32_t tx_hz, int power, uint32_t src, uint32_t dst, uint8_t sess, uint8_t slot, uint8_t kid, const uint8_t kcv[2])
+{ (void)tx_hz; (void)power; (void)src; (void)dst; (void)sess; (void)slot; (void)kid; (void)kcv; return 1; }
+int dmr_send_rekey_commit(uint32_t tx_hz, int power, uint32_t src, uint8_t sess, uint8_t slot, uint8_t kid, uint8_t delay_s, const uint8_t kcv[3])
+{ (void)tx_hz; (void)power; (void)src; (void)sess; (void)slot; (void)kid; (void)delay_s; (void)kcv; return 1; }
+int dmr_send_rekey_abort(uint32_t tx_hz, int power, uint32_t src, uint8_t sess)
+{ (void)tx_hz; (void)power; (void)src; (void)sess; return 1; }
+int dmr_tx_vrelay_start(uint32_t tx_hz, int power, uint32_t dst, int group, uint32_t src)
+{ (void)tx_hz; (void)power; (void)dst; (void)group; (void)src; return 1; }
+int dmr_tx_vrelay_active(void) { return 0; }
+int dmr_take_key_adopted(void) { return 0; }
+
+// 1.8-homestead19 simulator stubs
+int dmr_send_mesh_relay_ex(uint32_t tx_hz, int power, uint32_t my_id, uint32_t orig_src, uint32_t orig_dst,
+                           int is_group, uint32_t msg_id, uint8_t hops_left, uint32_t relay_id,
+                           const uint8_t *inner, uint8_t inner_len)
+{ (void)tx_hz; (void)power; (void)my_id; (void)orig_src; (void)orig_dst; (void)is_group; (void)msg_id; (void)hops_left; (void)relay_id; (void)inner; (void)inner_len; return 1; }
+int dmr_send_mesh_receipt_ex(uint32_t tx_hz, int power, uint32_t my_id, uint32_t dst, uint32_t msg_id,
+                             uint8_t hops, uint8_t via_slot)
+{ (void)tx_hz; (void)power; (void)my_id; (void)dst; (void)msg_id; (void)hops; (void)via_slot; return 1; }
+int dmr_send_nbr_beacon(uint32_t tx_hz, int power, uint32_t src, uint8_t batt_pct, int is_parked,
+                        const int8_t peer_rssi[5])
+{ (void)tx_hz; (void)power; (void)src; (void)batt_pct; (void)is_parked; (void)peer_rssi; return 1; }
+int dmr_send_rally(uint32_t tx_hz, int power, uint32_t src, uint32_t dst, int is_group, uint8_t sub,
+                   uint8_t seq, uint8_t wp_idx, uint8_t countdown_min, int32_t lat_e5, int32_t lon_e5)
+{ (void)tx_hz; (void)power; (void)src; (void)dst; (void)is_group; (void)sub; (void)seq; (void)wp_idx; (void)countdown_min; (void)lat_e5; (void)lon_e5; return 1; }
+int dmr_send_sec_cmd(uint32_t tx_hz, int power, uint32_t src, uint32_t target_id, int is_group,
+                     uint8_t action, uint32_t ctr, const uint8_t mac4[4])
+{ (void)tx_hz; (void)power; (void)src; (void)target_id; (void)is_group; (void)action; (void)ctr; (void)mac4; return 1; }
+int dmr_take_sec_wipe_due(void) { return 0; }
+int dmr_send_wx_alert(uint32_t tx_hz, int power, uint32_t src, uint8_t seq, uint8_t noaa_idx) { (void)tx_hz; (void)power; (void)src; (void)seq; (void)noaa_idx; return 1; }
+void power_off(void) {}

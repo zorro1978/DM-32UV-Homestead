@@ -26,7 +26,8 @@ SECTIONS {
 	__data_load = LOADADDR(.data);
 	.bss (NOLOAD) : {
 		__bss_start = .;
-		*(.bss .bss.* COMMON)
+		*(.bss.vectors)    /* 1024-byte aligned interrupt vectors first, to avoid alignment padding */
+	*(.bss .bss.* COMMON)
 		. = ALIGN(4);
 		__bss_end = .;
 	} > RAM

@@ -25,9 +25,9 @@ static int tool_i;
 // ---- Tools and the extra tools: a scrolling Tools list; Signal graph, Tone scan, Morse; the repeater helpers
 // (reverse, talkaround) as Tools rows.
 
-enum { T_GRAPH, T_TONE, T_REV, T_TALK, T_MORSE, T_SMETER, T_WAYPT, T_DTMF, T_NET, T_TRACK, T_FCOUNT, T_VOR, T_FIND, T_REF, T_LIGHT, T_SAVE, T_CLONE, T_CHECK, T_ABOUT, NTOOL };
+enum { T_GRAPH, T_TONE, T_REV, T_TALK, T_MORSE, T_SMETER, T_WAYPT, T_DTMF, T_NET, T_TRACK, T_FCOUNT, T_FIND, T_REF, T_LIGHT, T_SAVE, T_CLONE, T_CHECK, T_ABOUT, NTOOL };
 static const char *const tool_name[NTOOL] = { "Signal graph", "Tone scan", "Reverse", "Talkaround", "Morse",
-	"S-meter", "Waypoints", "DTMF dialer", "Network", "GPS track", "Freq counter", "VOR ident", "Find channel", "Reference", "Flashlight", "Save VFO", "Clone to radio", "Radio check",
+	"S-meter", "Waypoints", "DTMF dialer", "Network", "GPS track", "Freq counter", "Find channel", "Reference", "Flashlight", "Save VFO", "Clone to radio", "Radio check",
 	"About WaveX" };	// (EA7JRS: WIRES-X, Reflectors and DMR check are in the DV tile, SSDV images in IMAGES)
 static void tool_row(int i, char *a, char *b)
 {
@@ -108,7 +108,6 @@ void tools_key(int k)
 	case T_NET: open_app(A_NET); return;
 	case T_TRACK: open_app(A_TRACKAPP); return;
 	case T_FCOUNT: open_app(A_FCOUNT); return;
-	case T_VOR: open_app(A_VOR); return;
 	case T_FIND: open_app(A_FIND); return;
 	case T_ABOUT: ui_open_about(); return;
 	case T_REV: case T_TALK: {

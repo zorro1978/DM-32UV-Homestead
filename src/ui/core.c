@@ -12,6 +12,9 @@
 #include "call_view.h"
 #include "farm_view.h"
 #include "farm.h"
+#include "missed.h"
+#include "fleetcheck.h"
+#include "gps.h"
 #include "digital_views.h"
 #include "message_views.h"
 #include "sstv_view.h"
@@ -38,7 +41,6 @@
 #include "overlay.h"
 #include "launcher.h"
 #include "tick.h"
-#include "games.h"
 #include "home.h"
 #include "track.h"
 #include "fmpre.h"
@@ -114,7 +116,7 @@ static void toast(const char *s);
 // What the LED's All setting shows (led.h): bit 1 an emergency (yours, one received until a key, a weather alert), bit 2
 // something unread (an APRS message, a text, a page: until its app is opened)
 static uint8_t led_unread, led_emerg_rx;	// led_unread: 1 APRS, 2 text, 4 page, 8 a missed private call (1.6)
-int ui_led_flags(void) { return (aprs_emergency_on() || led_emerg_rx || radio_wx_alert() || farm_distress_tx_active() || farm_distress_rx_active(0, 0, 0) ? 1 : 0) | (led_unread ? 2 : 0); }	// 1.2: 0 off, 1 receive green / transmit red, 2 and a blink every 5 s while the screen is dim
+int ui_led_flags(void) { return (aprs_emergency_on() || led_emerg_rx || radio_wx_alert() || farm_distress_tx_active() || farm_distress_rx_active(0, 0, 0) ? 1 : 0) | ((led_unread || farm_parked_is_active()) ? 2 : 0); }	// 1.2: 0 off, 1 receive green / transmit red, 2 and a blink every 5 s while the screen is dim
 static int page_wake, page_snd;
 int ui_page_wake(void) { int w = page_wake; page_wake = 0; return w; }	// a page came in: main.c lights the screen
 
@@ -189,6 +191,7 @@ static uint32_t raw_ms;
 void ui_key_raw(int k)
 {
 	if (k) radio_emerg_rx_ack();		// 1.8-homestead9: a key that only wakes a dark screen acknowledges the alarm too
+	if (k) radio_stuck_key();		// 1.8-homestead19d: a key press cancels a pending stuck-PTT unkey
 	if (k != raw_key) { raw_key = k; raw_ms = 0; lock_fired = 0; }
 	if (screen != S_APP || app_id != A_KEYTEST) return;
 	keytest_raw(k);
@@ -252,6 +255,7 @@ static void mode_button(void)
 void ui_crypt_apply(void)
 {
 	crypt_set(saved.x[64], (uint16_t)(saved.x[65] << 8 | saved.x[66]), saved.x[67], &saved.x[68], saved.x[100]);
+	farm_key_boot_sync(saved.x[64], saved.x[67], &saved.x[68], 0);
 }
 void ui_reapply(void) { analog_apply(); ui_crypt_apply(); }
 // 1.2.1: the standard DCS code in a 23-bit word the chip read off the air (0x69 / 0x6A), which can sit at any
@@ -349,6 +353,10 @@ static int keys11_key(int k)		// 1: this key is handled (or waits to see whether
 {
 	if (k11_bypass) return 0;
 	if (pend_key) return k == pend_key;	// its auto-repeat while held
+	// 1.8-homestead19e: hold OK on Home opens Missed Calls while there are any; a short press is still the menu
+	if (k == K_OK && screen == S_HOME && mc_count() && !home_entry.frequency[0] && !home_entry.channel[0]) {
+		pend_key = k; pend_fired = 0; pend_ms = 0; return 1;
+	}
 	int ls = long_setting(k);
 	if (ls >= 0 && ui_setting(ls)->v) { pend_key = k; pend_fired = 0; pend_ms = 0; return 1; }
 	// Homestead build 8: the side keys on home always wait to see whether they are held (short press acts when let go)
@@ -371,6 +379,7 @@ static void keys11_tick(uint32_t ms)
 		pend_ms += ms;
 		if (pend_ms >= 700 && !pend_fired) {
 			int ls = long_setting(pend_key); pend_fired = 1;
+			if (pend_key == K_OK) { if (screen == S_HOME) farm_ui_open_missed(1); return; }
 			if ((pend_key == K_SK1 || pend_key == K_SK2) && ls >= 0 && ui_setting(ls)->v == ACT_PTTB) pttb_begin();	// (PR #204)
 			// Homestead build 8: side keys held on home: top = Dual watch, bottom = Encrypt TX, also when the saved setting is
 			// still the old default (SK1 hold Default 0, SK2 hold Quick settings 16)
@@ -440,7 +449,6 @@ void open_app(ui_app_t id)
 	if (id == A_CHATS) { chats_enter(); led_unread &= (uint8_t)~2; unread_txt = 0; }
 	if (id == A_RECENT || id == A_CALL) { led_unread &= (uint8_t)~8; missed_calls = 0; }	// 1.6: the missed calls seen
 	if (id == A_MSGS || id == A_INBOX) { led_unread &= (uint8_t)~2; unread_txt = 0; }	// 1.6: MESSAGES (PR #133) shows the DMR texts too: the top bar's message icon goes
-	if (id == A_GAME) games_open();
 	if (id == A_TOOLS) tools_list();
 	if (id == A_FARM) farm_open();
 	if (id == A_CB) cb_open();
@@ -455,7 +463,6 @@ void open_app(ui_app_t id)
 	if (id == A_SAT) sats_launch(&active_list);
 	if (id == A_RECENT) recent_open();
 	if (id == A_FIND) find_open();
-	if (id == A_VOR) vor_open();
 	if (id == A_FCOUNT) fcount_open();
 	app_draw();
 }
@@ -500,16 +507,13 @@ static void app_key(int k)
 	if (app_id == A_ZONES && zones_edit_key(k)) return;
 	if (app_id == A_NUMENT) { nument_key(k); return; }
 	if (k == K_BACK && app_id == A_FIND && find_back()) return;
-	if (k == K_BACK && app_id == A_VOR && vor_back(&active_list)) return;
 	if (k == K_BACK && app_id == A_WEATHER && weather_back()) return;
-	if (k == K_BACK && (app_id == A_FIND || app_id == A_VOR || app_id == A_FCOUNT || app_id == A_TRACKAPP)) {
-		if (app_id == A_VOR) vor_leave();
+	if (k == K_BACK && (app_id == A_FIND || app_id == A_FCOUNT || app_id == A_TRACKAPP)) {
 		if (app_id == A_FCOUNT) fcount_leave();
 		open_app(A_TOOLS);
 		return;
 	}
-	if (k == K_SK2 && !(app_id == A_GAME && games_playing())) { sk2_action(); return; }
-	if (k == K_BACK && app_id == A_GAME && games_back()) return;
+	if (k == K_SK2) { sk2_action(); return; }
 	if (k == K_BACK && app_id == A_FM && fm_back()) return;
 	if (k == K_BACK && app_id == A_P25 && p25_back()) return;
 	if (k == K_BACK && app_id == A_INBOX && inbox_back()) return;	// EA7JRS
@@ -636,7 +640,7 @@ static int latch_on(void) { return ui_setting(SET_LATCH)->v && ui_setting(SET_TO
 static int dw_reply_tx;		// 1.8-homestead9: PTT pressed inside DW Reply hang window -> TX on Side B
 void ui_ptt(int down)
 {
-	if (down) radio_emerg_rx_ack();		// 1.8-homestead9: PTT acknowledges a received DMR emergency alarm
+	if (down) { mc_interact(); radio_emerg_rx_ack(); }		// 1.8-homestead9: PTT acknowledges a received DMR emergency alarm
 	if (pttb_hold) return;		// (PR #204) side B's key owns this transmission
 	if (down) radio_wake();
 	if (screen == S_PIN && pin_requires_unlock()) return;		// locked until the PIN
@@ -644,7 +648,9 @@ void ui_ptt(int down)
 	if (down) {
 		if (fm_playing()) fm_toggle();		// broadcast FM pauses for a transmission
 		scope_off_for_tx();
-		if (radio_dw_reply_armed()) {
+		if (farm_ui_missed_active() && mc_count()) {
+			if (!radio_mc_ptt(mc_get(mc_selected()))) { toast(radio_tx_why()); return; }
+		} else if (radio_dw_reply_armed()) {
 			if (!radio_ptt_other(1)) { toast(radio_tx_why()); return; }
 			dw_reply_tx = 1;
 		} else if (!radio_ptt(1)) { toast(radio_tx_why()); return; }
@@ -887,6 +893,7 @@ void ui_crash_screen(uint32_t vec, uint32_t pc)
 
 void ui_key(int k)
 {
+	mc_interact();
 	idle_key_ms = 0; led_emerg_rx = 0;
 	radio_emerg_rx_ack();			// 1.8-homestead9: any key acknowledges a received DMR emergency alarm
 	if (farm_ui_key_intercept(k)) return;	// 1.8-homestead13: Distress ACK, pin guide, beacon stop, check-in dismiss
@@ -977,16 +984,22 @@ void ui_tick_input_and_inbox(uint32_t ms)
 
 void ui_tick_activity(uint32_t ms)
 {
+	gps_check_enable(!(farm_check_opts() & 0x10));
+	if (!(farm_check_opts() & 0x20) && !active_toast.remaining_ms && !rv.tx &&
+	    !farm_emcon_is_on() && screen != S_PIN && !farm_ui_missed_is_dark()) {
+		char note[64];
+		if (fc_notice(note)) toast(note);
+	} else if (farm_check_opts() & 0x20) {
+		if (fc_count()) fc_reset();
+	}
 	dmrchk_tick(ms, ui_is_app(A_DMRCHK) && !active_toast.remaining_ms);
 	if (ui_is_app(A_FCOUNT)) fcount_tick(ms);
-	if (ui_is_app(A_VOR)) vor_tick(&active_list, ms);
 	if (ui_is_app(A_TRACKAPP)) trackapp_refresh(ms);
 	// 1.1.2: unlocking works on every screen (auto-lock can lock in a menu, where only Home took the hold: issue #54)
 	if (raw_key == K_BACK && (screen == S_HOME || key_lock) && !lock_fired && (raw_ms += ms) >= 1500) {
 		lock_fired = 1; key_lock = !key_lock;
 		status_bar(); toast(key_lock ? "Keys locked" : "Keys unlocked");
 	}
-	if (screen == S_APP && app_id == A_GAME) games_tick(ms);
 	if (screen == S_APP && app_id == A_TONE) tone_tick(ms); else radio_tone_find(0);	// (the finder only while its app is up)
 	if (ui_is_app(A_SMETER)) smeter_tick(ms);
 	  if (screen == S_APP && app_id == A_WAYPT) waypt_tick(ms);	// 1.7: the list's distances, the rose; second presses time out
@@ -1242,10 +1255,13 @@ static void message_and_monitor_refresh(void)
 
 static void gps_clock_refresh(void)
 {
-	static uint8_t last_fix = 255;
+	static uint8_t last_fix = 255, last_suspect = 0;
+	uint8_t suspect = (uint8_t)(gps_check_suspect() != 0);
+	int suspect_changed = suspect != last_suspect;
+	last_suspect = suspect;
 	if (screen == S_APP && app_id == A_GPS) gps_draw_part(0);
 	clock_second_refresh();
-	if (gps.fix != last_fix) { last_fix = gps.fix; if (screen == S_HOME && !active_toast.remaining_ms) { home_gps(); status_bar(); } }
+	if (gps.fix != last_fix || suspect_changed) { last_fix = gps.fix; if (screen == S_HOME && !active_toast.remaining_ms) { home_gps(); status_bar(); } }
 	else if (screen == S_HOME && !active_toast.remaining_ms) home_gps();
 }
 

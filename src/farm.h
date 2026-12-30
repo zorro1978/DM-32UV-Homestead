@@ -128,6 +128,114 @@ typedef struct {
 	uint32_t crc;
 } farm_store_v4_t;
 
+// homestead18 v5 flash store in FLASH_FARM_COV (0x748000) — zero bytes touched in saved_t!
+#define FARM_KEY_SLOTS 4
+typedef struct {
+	uint8_t used;
+	uint8_t key_id;
+	uint8_t pad[2];
+	uint8_t key[32];
+} farm_key_slot_t;
+
+typedef struct {
+	uint8_t valid;
+	uint8_t session_id;
+	uint8_t new_slot;
+	uint8_t new_kid;
+	uint8_t kcv[3];
+	uint8_t pad;
+	uint8_t key[32];
+} farm_rekey_staged_t;
+
+typedef struct {
+	uint32_t magic;			// "FCV5" = 0x46435635u
+	uint32_t seq;
+	farm_cov_bucket_t b[8][2];
+	farm_gf_cfg_t gf;
+	farm_wp_t wp[FARM_WP_N];
+	uint32_t link_anchor_id;
+	uint8_t night_mode;		// 0=Off, 1=On, 2=Auto (Sunset)
+	uint8_t batt_stepdown_on;	// 1=On (default), 0=Off
+	uint8_t fleet_guard_on;		// 1=On (default), 0=Off
+	uint8_t rfi_watch_on;		// 1=On (default), 0=Off
+	uint8_t homing_iv_sec;		// 30 (default) or 60
+	int8_t  rfi_thresh_dbm;		// default -100 dBm
+	uint8_t speed_limit_mph;	// 0=Off, 10, 15, 20, 25, 35, 45
+	uint8_t rot_period_min;		// 0=Off, 5, 10, 15, 30
+	uint32_t speed_parent_id;	// default 0 (first Private Call contact)
+	uint8_t duress_pin_set;		// 0=Off, 1=configured
+	char    duress_pin[4];		// 4 ASCII digits
+	// homestead18 additions (all default Off)
+	uint8_t mesh_on;		// 0=Off (default), 1=On
+	uint8_t mesh_hop_limit;		// 1..4 (default 3)
+	uint8_t voice_relay_on;		// 0=Off (default), 1=On
+	uint8_t dark_sched_on;		// 0=Off (default), 1=On
+	uint8_t dark_start_hh;		// 0..23 (default 21)
+	uint8_t dark_end_hh;		// 0..23 (default 5)
+	uint8_t key_active_slot;	// 0..3 (default 0)
+	uint8_t key_prev_slot;		// 0..3, 0xFF=none
+	uint16_t key_rot_period_days;	// 0=Off (default), 7, 14, 30, 90
+	uint16_t pad5;
+	uint32_t key_rot_next_day;	// UTC days since 1970-01-01 (0=unscheduled)
+	uint32_t key_switch_utc_s;	// UTC epoch seconds of last key switch (24h grace RX)
+	farm_key_slot_t key_slots[FARM_KEY_SLOTS];
+	farm_rekey_staged_t rekey_staged;
+	uint32_t crc;
+} farm_store_v5_t;
+
+// homestead19 v6 flash store in FLASH_FARM_COV (0x748000) — migrates seamlessly from FCV5, zero padding
+typedef struct {
+	uint32_t magic;			// "FCV6" = 0x46435636u
+	uint32_t seq;
+	farm_cov_bucket_t b[8][2];
+	farm_gf_cfg_t gf;
+	farm_wp_t wp[FARM_WP_N];
+	uint32_t link_anchor_id;
+	uint8_t night_mode;		// 0=Off, 1=On, 2=Auto (Sunset)
+	uint8_t batt_stepdown_on;	// 1=On (default), 0=Off
+	uint8_t fleet_guard_on;		// 1=On (default), 0=Off
+	uint8_t rfi_watch_on;		// 1=On (default), 0=Off
+	uint8_t homing_iv_sec;		// 30 (default) or 60
+	int8_t  rfi_thresh_dbm;		// default -100 dBm
+	uint8_t speed_limit_mph;	// 0=Off, 10, 15, 20, 25, 35, 45
+	uint8_t rot_period_min;		// 0=Off, 5, 10, 15, 30
+	uint32_t speed_parent_id;	// default 0 (first Private Call contact)
+	uint8_t duress_pin_set;		// 0=Off, 1=configured
+	char    duress_pin[4];		// 4 ASCII digits
+	// homestead18 additions
+	uint8_t mesh_on;		// 0=Off (default), 1=On
+	uint8_t mesh_hop_limit;		// 1..4 (default 3)
+	uint8_t voice_relay_on;		// 0=Off (default), 1=On
+	uint8_t dark_sched_on;		// 0=Off (default), 1=On
+	uint8_t dark_start_hh;		// 0..23 (default 21)
+	uint8_t dark_end_hh;		// 0..23 (default 5)
+	uint8_t key_active_slot;	// 0..3 (default 0)
+	uint8_t key_prev_slot;		// 0..3, 0xFF=none
+	uint16_t key_rot_period_days;	// 0=Off (default), 7, 14, 30, 90
+	uint16_t pad5;
+	uint32_t key_rot_next_day;	// UTC days since 1970-01-01 (0=unscheduled)
+	uint32_t key_switch_utc_s;	// UTC epoch seconds of last key switch (24h grace RX)
+	farm_key_slot_t key_slots[FARM_KEY_SLOTS];
+	farm_rekey_staged_t rekey_staged;
+	// homestead19 additions (all 4-byte aligned, zero trailing padding)
+	uint8_t parked_mode;		// 0=Off, 1=Ask (default), 2=Auto, 3=Base (permanent indoor relay)
+	uint8_t stun_active;		// 0=normal, 1=stunned (persists across reboot)
+	uint8_t stun_pin_set;		// 0=default ("1234"), 1=custom hashed PIN
+	uint8_t untrust_mask;		// bits 0..4 = Radio 1..5 untrusted by Fleet Guard
+	uint8_t stun_pin_hash[8];	// one-way 8-byte AES hash of 4-digit Stun PIN
+	uint32_t sec_rx_ctr;		// monotonic anti-replay counter for received WXZ
+	uint32_t sec_tx_ctr;		// monotonic TX counter for Radio 1 WXZ commands
+	uint8_t parked_tx_pwr;		// 0=Low, 1=Mid (default), 2=High (for Base/Parked relayed TX)
+	uint8_t base_bridge_on;		// 0=Off (default), 1=VHF<->UHF farm bridge in Base mode
+	uint8_t base_vhf_idx;		// 0=VHF1 (default), 1=VHF2
+	uint8_t base_uhf_idx;		// 2=UHF1 (default), 3=UHF2
+	uint8_t base_wx_on;		// 0=Off (default), 1=NOAA 1050 Hz WAT watch in Base mode
+	uint8_t base_wx_ch;		// 0..6 = 162.400..162.550 MHz (default 6 = 162.550)
+	uint8_t base_wx_min;		// check interval in minutes (default 5)
+	uint8_t pad6;			// 1.8-homestead19e: bit 2 wake screen on missed call, bit 3 log FM activity (both default Off). 1.8-homestead19d: bit 0 fixed position On (default 0 = Off); bit 1 stuck-PTT detector OFF (default 0 = On)
+	uint32_t crc;
+} farm_store_v6_t;
+
 extern const char *const farm_dir8[8];
 extern const char *const farm_dir16[16];
 void farm_cov_init(void);
@@ -635,3 +743,472 @@ int farm_df_add(int32_t lat_e5, int32_t lon_e5, uint16_t raw_bearing_deg);	// ap
 int farm_df_count(void);
 const farm_df_obs_t *farm_df_obs(int idx);
 int farm_df_solve(const farm_df_obs_t *obs, int n, farm_df_res_t *out);
+
+// ---- 28. Farm Mesh (1.8-homestead18: multi-hop managed flooding for farm data) ----
+#define FARM_MESH_DEDUP_N  32
+#define FARM_MESH_Q_N       4
+#define FARM_MESH_MAX_INNER 60
+#define FARM_MESH_ACK_N     8
+typedef struct {
+	uint32_t orig_src;
+	uint32_t orig_dst;
+	uint32_t msg_id;
+	uint32_t relay_id;		// 1.8-homestead19: 0=managed flood, >0=directed relay ID
+	uint8_t is_group;
+	uint8_t hops_left;
+	uint8_t is_distress;
+	uint8_t is_duress;
+	uint8_t inner_len;
+	uint8_t inner[FARM_MESH_MAX_INNER];
+} farm_mesh_tx_t;
+
+typedef struct {
+	uint8_t on;
+	uint8_t hop_limit;		// 1..4 (default 3)
+	uint8_t queued;
+	uint32_t relayed_cnt;
+	uint32_t cancelled_cnt;		// managed-flooding cancellations
+	uint32_t dedup_drops;
+	uint32_t last_rcpt_dst;
+	uint32_t last_rcpt_id;
+	uint8_t last_rcpt_ok;		// 1 = delivery receipt received
+} farm_mesh_info_t;
+
+void farm_mesh_reset(void);
+void farm_mesh_set_on(int on);
+int farm_mesh_is_on(void);
+void farm_mesh_set_hops(uint8_t hops);
+uint8_t farm_mesh_get_hops(void);
+int farm_mesh_seen_or_add(uint32_t orig_src, uint32_t msg_id);	// 1 if dup, 0 if fresh (added)
+void farm_mesh_on_heard_relay(uint32_t orig_src, uint32_t msg_id);
+int farm_mesh_enqueue(uint32_t orig_src, uint32_t orig_dst, int is_group, uint32_t msg_id,
+                      uint8_t hops_left, int is_distress, int is_duress,
+                      const uint8_t *inner, uint8_t inner_len, uint32_t rand_seed);
+int farm_mesh_tick(uint32_t dt_ms, int channel_busy, farm_mesh_tx_t *out);
+void farm_mesh_track_sent(uint32_t dst, uint32_t msg_id);
+int farm_mesh_on_receipt(uint32_t from_id, uint32_t msg_id);
+void farm_mesh_info(farm_mesh_info_t *out);
+
+// ---- 29. Voice Relay (1.8-homestead18: store-and-forward DMR voice, reuses Voice Replay buffer) ----
+enum {
+	FARM_VR_IDLE = 0,
+	FARM_VR_REC  = 1,
+	FARM_VR_HOLD = 2,
+	FARM_VR_TX   = 3,
+};
+#define FARM_VR_HOLDOFF_MS 450u
+typedef struct {
+	uint32_t dst;
+	uint32_t orig_src;
+	uint8_t is_group;
+	uint16_t frames;
+	uint8_t clipped;
+} farm_vrelay_job_t;
+
+typedef struct {
+	uint8_t on;
+	uint8_t state;
+	uint8_t clipped;
+	uint16_t last_frames;
+	uint32_t last_src;
+	uint32_t relayed_cnt;
+} farm_vrelay_info_t;
+
+void farm_vrelay_reset(void);
+void farm_vrelay_set_on(int on);
+int farm_vrelay_is_on(void);
+void farm_vrelay_on_call_start(uint32_t src_id, uint32_t dst_id, int is_group,
+                               int is_encrypted, int is_relayed_marker, int on_farm_ch, uint32_t my_id);
+void farm_vrelay_on_call_end(void);
+int farm_vrelay_tick(uint32_t dt_ms, int channel_busy, farm_vrelay_job_t *job_out);
+int farm_vrelay_tx_next(uint8_t frame_out[9]);
+void farm_vrelay_tx_done(void);
+void farm_vrelay_info(farm_vrelay_info_t *out);
+
+// ---- 30. Fleet Go Dark (1.8-homestead18: WXG command + optional local-time Dark Window) ----
+#define FARM_GD_REPEATS 3u
+#define FARM_GD_REP_MS  1200u
+typedef struct {
+	uint8_t active;
+	uint8_t done;
+	uint8_t go_light;		// 0=Go Dark, 1=Go Light
+	uint8_t silent;			// 1=Silent (no ACKs requested)
+	uint8_t seq;
+	uint8_t tx_sent;
+	uint8_t ack_mask;		// bit 0..4 = Radio 1..5 ACKed
+	uint32_t next_tx_ms;
+	uint8_t sched_on;
+	uint8_t sched_start_hh;
+	uint8_t sched_end_hh;
+	uint8_t sched_in_win;
+	uint8_t pending_emcon;		// receiver: enter EMCON right after tiny ACK TX
+} farm_godark_t;
+
+void farm_godark_start(int go_light, int silent, uint8_t seq);
+void farm_godark_cancel(void);
+void farm_godark_tick(uint32_t dt_ms, int *tx_due, uint8_t *go_light_out, uint8_t *silent_out, uint8_t *seq_out);
+int farm_godark_on_cmd(uint32_t src_id, uint8_t seq, int go_light, int silent, int *want_ack_out);
+void farm_godark_on_ack(uint32_t src_id, uint8_t seq);
+void farm_godark_after_ack_tx(void);
+void farm_dark_sched_set(int on, uint8_t start_hh, uint8_t end_hh);
+void farm_dark_sched_get(uint8_t *on, uint8_t *start_hh, uint8_t *end_hh);
+void farm_dark_sched_tick(int has_time, int local_hour);
+const farm_godark_t *farm_godark_state(void);
+
+// ---- 31. Key Rotation & Over-The-Air Rekey (1.8-homestead18: 4-slot keyring + 24h grace + WXK) ----
+#define FARM_KEY_GRACE_S 86400u
+enum {
+	FARM_RK_IDLE       = 0,
+	FARM_RK_OFFERING   = 1,
+	FARM_RK_COMMITTING = 2,
+	FARM_RK_DONE       = 3,
+	FARM_RK_ABORTED    = 4,
+};
+enum {
+	FARM_RK_TX_NONE   = 0,
+	FARM_RK_TX_OFFER  = 1,
+	FARM_RK_TX_COMMIT = 2,
+	FARM_RK_TX_ABORT  = 3,
+};
+typedef struct {
+	uint8_t kind;			// FARM_RK_TX_*
+	uint32_t dst;			// unicast for OFFER, 0xFFFFFF for COMMIT/ABORT
+	uint8_t session_id;
+	uint8_t new_slot;
+	uint8_t new_kid;
+	uint8_t delay_s;
+	uint8_t kcv[3];
+	uint8_t new_key[32];
+} farm_rekey_tx_t;
+
+typedef struct {
+	uint8_t state;
+	uint8_t session_id;
+	uint8_t target_mask;		// bits 0..4 intended radios
+	uint8_t ack_mask;		// bits 0..4 ACKed radios
+	uint8_t active_slot;		// 0..3
+	uint8_t prev_slot;		// 0..3 or 0xFF
+	uint8_t slot_used_mask;		// bits 0..3 populated
+	uint8_t staged_valid;
+	uint8_t staged_slot;
+	uint8_t staged_kid;
+	uint8_t grace_active;
+	uint16_t rot_period_days;	// 0=Off, 7, 14, 30, 90
+	uint32_t rot_next_day;		// UTC day
+	uint32_t commit_rem_ms;
+	char active_fp[13];		// 12-hex-char fingerprint (never raw key)
+	char staged_fp[13];
+} farm_rekey_info_t;
+
+void farm_key_boot_sync(uint8_t saved_type, uint8_t saved_kid, const uint8_t saved_key[32], uint64_t now_utc_s);
+void farm_key_apply_to_saved(uint8_t *saved_kid, uint8_t saved_key[32]);
+int farm_key_set_slot(uint8_t slot, uint8_t kid, const uint8_t key32[32]);
+void farm_key_rot_set(uint16_t period_days, uint32_t now_utc_day);
+uint16_t farm_key_rot_get(void);
+int farm_key_rot_tick(int has_utc, uint64_t utc_s, int *switched_out);
+
+int farm_rekey_start(uint8_t target_mask, uint8_t new_slot, uint8_t new_kid, uint32_t entropy_mix, uint32_t my_id);
+void farm_rekey_abort(int *send_abort_out, uint8_t *sess_out);
+int farm_rekey_tick(uint32_t dt_ms, int has_utc, uint64_t utc_s, farm_rekey_tx_t *tx_out, int *switched_out);
+int farm_rekey_on_offer(uint32_t src_id, uint8_t session_id, uint8_t new_slot, uint8_t new_kid,
+                        const uint8_t kcv3[3], const uint8_t new_key[32]);
+int farm_rekey_on_offer_ack(uint32_t src_id, uint8_t session_id, const uint8_t kcv2[2]);
+int farm_rekey_on_commit(uint32_t src_id, uint8_t session_id, uint8_t new_slot, uint8_t new_kid,
+                         uint8_t delay_s, const uint8_t kcv3[3]);
+int farm_rekey_on_abort(uint32_t src_id, uint8_t session_id);
+int farm_rekey_auto_adopt(uint64_t utc_s);	// called when RX matches staged key (missed COMMIT)
+void farm_rekey_info(farm_rekey_info_t *out, int has_utc, uint64_t utc_s);
+
+// ---- 32. Smart Relay Pick, Neighbor Table, Reach & Auto-Retry (1.8-homestead19) ----
+#define FARM_NBR_STALE_MS    600000u	// 10 minutes staleness timeout
+#define FARM_NBR_MIN_BATT    20u	// skip relay candidates under 20% battery
+#define FARM_NBR_PARKED_BONUS 8		// +8 dB score preference for active Parked Relay
+#define FARM_NBR_BASE_BONUS   14	// +14 dB strong preference for permanent Base Relay
+#define FARM_NBR_FLAG_VALID  1u
+#define FARM_NBR_FLAG_PARKED 2u
+#define FARM_NBR_FLAG_WEAK   4u
+#define FARM_NBR_FLAG_BASE   8u
+
+typedef struct {
+	uint32_t id;
+	int8_t   rssi_dbm;		// direct last RSSI heard (0 = unknown)
+	uint8_t  batt_pct;		// 0 = unknown, 1..100
+	uint8_t  flags;			// FARM_NBR_FLAG_*
+	uint8_t  pad;
+	uint32_t last_seen_ms;
+	int8_t   peer_rssi[FARM_FLEET_N]; // what this neighbor hears for R1..R5 (0 = unknown)
+} farm_nbr_t;
+
+enum {
+	FARM_REACH_ME      = 0,
+	FARM_REACH_DIRECT  = 1,
+	FARM_REACH_VIA     = 2,
+	FARM_REACH_UNREACH = 3,
+};
+
+typedef struct {
+	uint8_t  kind;			// FARM_REACH_*
+	int8_t   rssi_dbm;		// direct RSSI or min-of-links via RSSI
+	uint8_t  via_slot;		// 0..4 if FARM_REACH_VIA
+	uint8_t  batt_pct;
+	uint8_t  is_parked;		// 0=normal, 1=Parked Relay, 2=Base Relay
+	uint8_t  untrusted;
+	uint32_t age_ms;
+} farm_reach_t;
+
+enum {
+	FARM_REL_IDLE      = 0,
+	FARM_REL_WAIT      = 1,
+	FARM_REL_DELIVERED = 2,
+	FARM_REL_FAILED    = 3,
+};
+#define FARM_REL_MAX_TRIES 3u
+
+typedef struct {
+	uint8_t  state;			// FARM_REL_*
+	uint8_t  tries;			// 0..3
+	uint8_t  via_slot;		// 0=direct, 1..5=Radio 1..5
+	int8_t   via_rssi;		// dBm of relay link (0 if unknown)
+	uint32_t dst;
+	uint32_t msg_id;
+	uint32_t relay_id;		// currently targeted relay (0=flood)
+} farm_rel_status_t;
+
+void farm_nbr_reset(void);
+void farm_nbr_note_rx(uint32_t src_id, int rssi_dbm, uint8_t batt_pct, int is_parked, uint32_t now_ms);
+void farm_nbr_note_report(uint32_t src_id, uint8_t batt_pct, int is_parked, const int8_t peer_rssi[FARM_FLEET_N], uint32_t now_ms);
+void farm_nbr_build_report(uint32_t now_ms, int8_t out_rssi[FARM_FLEET_N]);
+uint32_t farm_nbr_pick_relay(uint32_t my_id, uint32_t dst_id, uint32_t now_ms, int8_t *link_rssi_out);
+void farm_nbr_reach(uint32_t my_id, int fleet_idx, uint32_t now_ms, farm_reach_t *out);
+const farm_nbr_t *farm_nbr_entry(int fleet_idx);
+uint32_t farm_nbr_active_parked_relay(uint32_t now_ms);
+
+// Directed WXM enqueue + delivery retry with backoff (10s / 15s / 20s, max 3)
+int farm_mesh_enqueue_ex(uint32_t orig_src, uint32_t orig_dst, int is_group, uint32_t msg_id,
+                         uint8_t hops_left, uint32_t relay_id, int is_distress, int is_duress,
+                         const uint8_t *inner, uint8_t inner_len, uint32_t rand_seed);
+int farm_mesh_on_receipt_ex(uint32_t from_id, uint32_t msg_id, uint8_t via_slot, int8_t via_rssi);
+void farm_rel_reset(void);
+void farm_rel_start(uint32_t dst, uint32_t msg_id, int is_group, const uint8_t *inner, uint8_t inner_len, uint32_t now_ms);
+int farm_rel_on_ack(uint32_t from_id, uint32_t msg_id, uint8_t via_slot, int8_t via_rssi);
+int farm_rel_tick(uint32_t dt_ms, uint32_t my_id, uint32_t now_ms, farm_mesh_tx_t *tx_out);
+void farm_rel_status(farm_rel_status_t *out);
+
+// ---- 33. Parked Relay Mode (1.8-homestead19) ----
+// Hardware note: DM-32UV has NO dedicated charger-detect GPIO/ADC pin; external power is
+// inferred from idle battery_mv() (held >= 8200 mV, rising >= +50 mV, or flat >= 8050 mV / 2 min).
+enum {
+	FARM_PARK_OFF  = 0,
+	FARM_PARK_ASK  = 1,		// default: prompt "Become relay? OK/Back", auto-accept 10s
+	FARM_PARK_AUTO = 2,
+	FARM_PARK_BASE = 3,		// permanent indoor Base relay (attic antenna; persists across reboot)
+};
+enum {
+	FARM_PARK_ST_IDLE   = 0,
+	FARM_PARK_ST_PROMPT = 1,
+	FARM_PARK_ST_ACTIVE = 2,
+};
+#define FARM_PARK_STAT_MS    120000u	// 2 min stationary (<20 m)
+#define FARM_PARK_STAT_M     20u	// 20 m radius
+#define FARM_PARK_MOVE_MPH   5u		// >= 5 mph releases Parked Relay
+#define FARM_PARK_PROMPT_MS  10000u	// 10 s auto-accept
+
+typedef struct {
+	uint8_t  mode;			// FARM_PARK_OFF / ASK / AUTO
+	uint8_t  state;			// FARM_PARK_ST_*
+	uint8_t  manual_post;		// 1 = started via manual Relay Post toggle
+	uint8_t  ext_pwr;		// 1 = external power inferred from idle battery_mv()
+	uint8_t  stationary;		// 1 = GPS stationary <20 m for >= 2 min
+	uint8_t  screen_off;		// 1 = screen off & keypad locked
+	uint8_t  duty_drop_mid;		// 1 = thermal/duty guard dropped relayed TX from High to Mid
+	uint8_t  duty_pct;		// 0..100 rolling relay TX duty %
+	uint32_t prompt_rem_ms;		// countdown remaining in PROMPT state
+	uint32_t stat_ms;		// elapsed stationary ms
+	uint16_t last_mv;
+	uint8_t  saved_mesh;
+	uint8_t  saved_vrelay;
+	uint8_t  is_base;		// 1 = active in permanent Base mode
+	uint8_t  tx_pwr;		// 0=Low, 1=Mid (default), 2=High
+	uint8_t  exit_confirm;		// 1 = Base hold-Back exit awaiting OK confirm
+} farm_parked_t;
+
+void farm_parked_reset(void);
+void farm_parked_set_mode(uint8_t mode);
+uint8_t farm_parked_get_mode(void);
+void farm_parked_set_tx_pwr(uint8_t pwr);
+uint8_t farm_parked_get_tx_pwr(void);
+// 1.8-homestead19d: base fixed-position fallback (pad6 bit 0, default Off) and the stuck-PTT detector (pad6 bit 1 inverted, default On)
+int farm_fixed_pos_on(void);
+void farm_fixed_pos_set(int on);
+// no live fix, option On and the Home waypoint saved: *lat/*lon = Home, returns 1 (the caller flags the packet fixed)
+int farm_fixed_pos_apply(int has_fix, int32_t *lat_e5, int32_t *lon_e5);
+int farm_stuck_ptt_on(void);
+void farm_stuck_ptt_set(int on);
+int farm_check_opts(void);
+void farm_check_toggle(int bit);
+int farm_mc_opts(void);		// 1.8-homestead19e: pad6 bits 2-3
+void farm_mc_opts_set(int opts);
+int farm_parked_is_base(void);
+int farm_parked_role_code(void);	// 0=none, 1=Parked, 2=Base
+void farm_parked_base_exit_request(void);
+void farm_parked_base_exit_confirm(int confirm, int *beacon_due_out);
+void farm_parked_note_batt(uint16_t mv, int is_txing, uint32_t now_ms);
+void farm_parked_note_relay_tx(uint32_t tx_dur_ms);
+int farm_parked_relay_power(int base_power);	// High (2) when active, Mid (1) if duty high, else base_power
+int farm_parked_is_active(void);
+int farm_parked_is_prompting(void);
+int farm_parked_is_locked(void);
+int farm_parked_manual_toggle(int gps_fix, uint8_t speed_mph, int force_override, int *beacon_due_out);
+void farm_parked_prompt_answer(int accept, int *beacon_due_out);
+void farm_parked_exit(int *beacon_due_out);
+void farm_parked_wake_screen(void);
+void farm_parked_tick(uint32_t dt_ms, int gps_fix, int32_t lat_e5, int32_t lon_e5, uint8_t speed_mph,
+                      int *beacon_due_out, int *screen_off_req_out);
+const farm_parked_t *farm_parked_state(void);
+
+// ---- 34. Rally Recall (1.8-homestead19: WXV) ----
+// EMCON policy: Blocked in EMCON (not Distress-class; Go Dark stays radio-silent).
+#define FARM_RALLY_REPEATS   3u
+#define FARM_RALLY_REP_MS    1200u
+#define FARM_RALLY_ARRIVE_M  30u
+enum {
+	FARM_RALLY_NONE    = 0,
+	FARM_RALLY_ACK     = 1,
+	FARM_RALLY_MOVING  = 2,
+	FARM_RALLY_ARRIVED = 3,
+};
+typedef struct {
+	uint8_t  active;
+	uint8_t  is_sender;
+	uint8_t  wp_idx;		// 0..5 saved waypoint, 6=Current GPS
+	uint8_t  seq;
+	uint8_t  countdown_min;		// 0=Off, 5, 10, 15
+	uint8_t  tx_sent;
+	uint8_t  board[FARM_FLEET_N];	// FARM_RALLY_* per R1..R5
+	uint8_t  arrived_sent;
+	uint8_t  moving_sent;
+	uint8_t  alert_active;
+	int32_t  lat_e5;
+	int32_t  lon_e5;
+	uint32_t sender_id;
+	uint32_t rem_ms;		// countdown remaining ms (0 if off/expired)
+	uint32_t last_dist_m;
+	int16_t  last_brg_deg;
+	char     label[12];
+} farm_rally_t;
+
+void farm_rally_reset(void);
+int farm_rally_start(uint32_t my_id, uint8_t wp_idx, uint8_t countdown_min, int32_t lat_e5, int32_t lon_e5, uint8_t seq);
+int farm_rally_stand_down(uint8_t *seq_out);
+void farm_rally_tick(uint32_t dt_ms, int gps_fix, int32_t my_lat_e5, int32_t my_lon_e5, uint8_t speed_mph,
+                     int *tx_cmd_due, int *tx_moving_due, int *tx_arrived_due);
+int farm_rally_on_cmd(uint32_t src_id, uint8_t seq, uint8_t wp_idx, uint8_t countdown_min,
+                      int32_t lat_e5, int32_t lon_e5, int *want_ack_out);
+void farm_rally_on_status(uint32_t src_id, uint8_t seq, uint8_t status_code);	// 1=ACK, 2=Moving, 3=Arrived
+void farm_rally_on_stand_down(uint32_t src_id, uint8_t seq);
+void farm_rally_dismiss_alert(void);
+const farm_rally_t *farm_rally_state(void);
+
+// ---- 35. Lost-Radio Stun / Wipe / Untrust + Local Panic Zeroize (1.8-homestead19: WXZ) ----
+// Homestead: the commander is chosen by the owner (see farm_sec_is_commander / farm_sec_get_commander_id)
+int farm_sec_is_commander(void);
+void farm_sec_set_commander(int on);
+int farm_sec_get_commander_slot(void);
+uint32_t farm_sec_get_commander_id(void);
+void farm_sec_set_commander_slot(int slot);
+enum {
+	FARM_SEC_ACT_STUN    = 1,
+	FARM_SEC_ACT_WIPE    = 2,
+	FARM_SEC_ACT_UNTRUST = 3,
+	FARM_SEC_ACT_RETRUST = 4,
+	FARM_SEC_ACT_ACK     = 5,
+};
+typedef struct {
+	uint8_t  stun_active;
+	uint8_t  untrust_mask;		// bits 0..4 = R1..R5 untrusted
+	uint8_t  pin_set;		// 0=default "1234", 1=custom hashed
+	uint8_t  wipe_reboot_pending;	// 1 = wipe executed, reboot radio after ACK/flush
+	uint8_t  last_status;		// 0=idle, 1=sent, 2=acked, 3=rejected
+	uint8_t  last_action;
+	uint32_t last_target_id;
+	uint32_t rx_ctr;
+	uint32_t tx_ctr;
+} farm_sec_info_t;
+
+void farm_sec_reset(void);
+int farm_fleet_is_trusted(uint32_t id);	// 1 if fleet member AND not untrusted
+uint8_t farm_sec_untrust_mask(void);
+int farm_sec_is_stunned(void);
+void farm_sec_set_pin(const char pin4[4]);
+int farm_sec_unlock_pin(const char pin4[4]);	// 1 if PIN matched (clears stun & saves), 0 wrong
+int farm_sec_prepare_tx(uint32_t my_id, uint32_t dst_id, uint8_t action, uint32_t *ctr_out, uint8_t mac4_out[4]);
+int farm_sec_on_cmd(uint32_t src_id, uint32_t my_id, uint32_t target_id, uint8_t action,
+                    uint32_t ctr, const uint8_t mac4[4], int *want_ack_out, int *do_wipe_out);
+void farm_sec_on_ack(uint32_t src_id, uint8_t action, uint32_t ctr);
+void farm_sec_wipe_execute(uint8_t *saved_x_base);	// zeroizes FCV6 secrets/logs + saved.x[67..99] + crypt RAM
+int farm_sec_take_wipe_reboot(void);
+void farm_sec_info(farm_sec_info_t *out);
+
+// ---- 36. Base VHF<->UHF Farm Bridge (1.8-homestead19) ----
+#define FARM_BRIDGE_DWELL_MS 1500u
+#define FARM_BRIDGE_HANG_MS  1500u
+#define FARM_BRIDGE_DEDUP_N  16
+
+typedef struct {
+	uint8_t  on;
+	uint8_t  vhf_idx;		// 0=VHF1 (default), 1=VHF2
+	uint8_t  uhf_idx;		// 2=UHF1 , 3=UHF2
+	uint8_t  cur_side;		// 0=VHF, 1=UHF
+	uint8_t  queued;
+	uint32_t bridged_cnt;
+	uint32_t dedup_drops;
+} farm_bridge_info_t;
+
+void farm_bridge_reset(void);
+void farm_bridge_set(int on, uint8_t vhf_idx, uint8_t uhf_idx);
+int farm_bridge_is_on(void);
+uint8_t farm_bridge_vhf_idx(void);
+uint8_t farm_bridge_uhf_idx(void);
+int farm_bridge_tick(uint32_t dt_ms, int busy, uint8_t *want_ch_idx_out);
+int farm_bridge_enqueue_data(uint32_t orig_src, uint32_t orig_dst, int is_group, uint32_t msg_id,
+                             int is_distress, int is_duress, const uint8_t *inner, uint8_t inner_len,
+                             uint8_t rx_ch_idx);
+int farm_bridge_pop_data(uint8_t *target_ch_idx_out, farm_mesh_tx_t *tx_out);
+int farm_bridge_vrelay_target_ch(uint8_t rx_ch_idx);	// returns opposite ch idx (0..3) or -1 if bridge inactive
+void farm_bridge_info(farm_bridge_info_t *out);
+
+// ---- 37. Base NOAA 1050 Hz Weather Alert Watch (1.8-homestead19: WXE) ----
+// Note: SAME/EAS FSK decoding skipped to keep flash/RAM tight; 1050 Hz WAT Goertzel detector used.
+#define FARM_NOAA_N          7
+#define FARM_WX_DWELL_MS     2500u	// normal short NOAA dwell
+#define FARM_WX_EXT_MS       6000u	// extended dwell when partial 1050 Hz tone heard
+#define FARM_WX_CONFIRM_MS   3000u	// sustained 1050 Hz tone required to trigger alert
+#define FARM_WX_RATELIM_MS   900000u	// 15 min rate limit between fleet WX ALERT broadcasts
+#define FARM_WX_REPEATS      3u
+#define FARM_WX_REP_MS       1200u
+extern const uint32_t farm_noaa_hz[FARM_NOAA_N];	// 162.400..162.550 MHz
+
+typedef struct {
+	uint8_t  on;
+	uint8_t  ch_idx;		// 0..6 (default 6 = 162.550 MHz)
+	uint8_t  iv_min;		// default 5 min
+	uint8_t  dwelling;		// 1 = currently tuned to NOAA
+	uint16_t tone_ms;		// accumulated sustained 1050 Hz ms
+	uint32_t alerts_sent;
+	uint8_t  rx_alert_active;
+	uint8_t  rx_noaa_idx;
+	uint32_t rx_from_id;
+} farm_wx_info_t;
+
+void farm_wx_reset(void);
+void farm_wx_set(int on, uint8_t ch_idx, uint8_t iv_min);
+int farm_wx_is_on(void);
+uint8_t farm_wx_ch_idx(void);
+uint8_t farm_wx_iv_min(void);
+int farm_wx_goertzel_detect(const int16_t *pcm, int n, int sample_rate);	// 1 if pure 1050 Hz WAT dominates block
+int farm_wx_feed_pcm(const int16_t *pcm, int n, int sample_rate, uint32_t now_ms);	// returns 1 when >=3s confirmed & not rate-limited
+void farm_wx_tick(uint32_t dt_ms, int farm_busy, uint32_t now_ms,
+                  int *dwell_active_out, uint32_t *noaa_hz_out, int *tx_alert_due_out, uint8_t *seq_out);
+int farm_wx_on_alert(uint32_t src_id, uint8_t seq, uint8_t noaa_idx);
+int farm_wx_take_rx_alert(uint32_t *from_id_out, uint8_t *noaa_idx_out);
+void farm_wx_info(farm_wx_info_t *out);

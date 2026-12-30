@@ -113,6 +113,100 @@ static void cycle(void)		// once a second, with RMC: the fix's satellites of the
 	mark_used();
 }
 
+// ---- 1.8-homestead19e: GPS Truth Check ----
+static void fix_kept(void);
+static int month_days(int year, int month);
+static void dxy(int32_t la1, int32_t lo1, int32_t la2, int32_t lo2, int32_t *dx, int32_t *dy);
+static uint32_t dist_dm(int32_t dx, int32_t dy);
+
+static int32_t lp_la, lp_lo; static uint8_t lp_ok;
+static int64_t av_sla, av_slo;
+static struct {
+	int32_t lat, lon, alt, c_lat, c_lon, c_off;
+	uint32_t good_ms, c_ms, ref_s, last_utc;
+	uint16_t rec_ms, ref_ms, speed, course;
+	uint8_t have, raw_fix, suspect, disabled, cand, synced, sats, alt_ok, off, zero_sats;
+} gt;
+
+static uint32_t gt_utc(void)
+{
+	if (!gps.have_time || gps.month < 1 || gps.month > 12 || gps.day < 1 || gps.day > 31 ||
+	    gps.hour > 23 || gps.minute > 59 || gps.second > 59) return 0;
+	uint32_t d = 0;
+	for (int y = 0; y < gps.year; y++) d += (y % 4 == 0) ? 366 : 365;
+	for (int m = 1; m < gps.month; m++) d += (uint32_t)month_days(2000 + gps.year, m);
+	d += gps.day - 1;
+	return ((d * 24 + gps.hour) * 60 + gps.minute) * 60 + gps.second;
+}
+
+static int gt_jump(int32_t la1, int32_t lo1, int32_t la2, int32_t lo2, uint32_t ms)
+{
+	int32_t dx, dy;
+	dxy(la1, lo1, la2, lo2, &dx, &dy);
+	// longitude across the date line
+	int32_t dl = lo2 - lo1;
+	if (dl > 18000000 || dl < -18000000) {
+		int32_t alt = dl > 0 ? dl - 36000000 : dl + 36000000;
+		dxy(la1, 0, la2, alt, &dx, &dy);
+	}
+	uint32_t d = dist_dm(dx, dy);
+	// 120 mph = 536.448 dm/s. Compare in hundredths: d * 100000 > ms * 53644.8
+	return (uint64_t)d * 1000000u > (uint64_t)ms * 536448u;
+}
+
+static int32_t gt_offset(uint32_t utc)
+{
+	int64_t d = (int64_t)utc * 1000 - ((int64_t)gt.ref_s * 1000 + gt.ref_ms);
+	if (d > 2000000000LL) return 2000000000;
+	if (d < -2000000000LL) return -2000000000;
+	return (int32_t)d;
+}
+
+static void gt_hold(void)
+{
+	gps.lat_e5 = gt.lat; gps.lon_e5 = gt.lon;
+	gps.alt_dm = gt.alt; gps.alt_ok = gt.alt_ok;
+	gps.speed_kmh10 = 0;
+	gps.course10 = gt.course;
+	gps.fix = 1; gps.had_fix = 1;
+}
+
+static void gt_trip(uint8_t why)
+{
+	gt.suspect |= why;
+	gt.cand = 0; gt.rec_ms = 0;
+}
+
+static void gt_loss(void)
+{
+	int was = gt.raw_fix;
+	gt.raw_fix = 0;
+	if (gt.disabled || !gt.have) return;
+	if (was && !gt.off && gt.sats && !gt.speed) gt_trip(GPS_TC_LOSS);
+	if (gt.suspect) { gt.cand = 0; gt.rec_ms = 0; gt_hold(); }
+}
+
+static void gt_save(void)
+{
+	gt.lat = gps.lat_e5; gt.lon = gps.lon_e5; gt.alt = gps.alt_dm;
+	gt.alt_ok = gps.alt_ok; gt.speed = gps.speed_kmh10; gt.course = gps.course10;
+	gt.good_ms = 0; gt.have = 1;
+	gt.sats = (uint8_t)((gps.used || gps.nsat) ? 1 : 0);
+}
+
+int gps_check_suspect(void) { return gt.disabled ? 0 : gt.suspect; }
+int gps_check_enabled(void) { return !gt.disabled; }
+void gps_check_enable(int on)
+{
+	on = on != 0;
+	if (on == !gt.disabled) return;
+	uint8_t raw = gt.raw_fix, off = gt.off;
+	memset(&gt, 0, sizeof gt);
+	gt.disabled = (uint8_t)!on; gt.raw_fix = raw; gt.off = off;
+	if (!on) gps.fix = raw;
+}
+void gps_check_power(int on) { gt.off = (uint8_t)!on; }
+
 static void parse(void)
 {
 	// checksum
@@ -131,6 +225,7 @@ static void parse(void)
 		char d[8];
 		field(line, 1, f, sizeof f);
 		field(line, 9, d, sizeof d);
+		int tc_time = 0;
 		if (strlen(f) >= 6 && strlen(d) == 6) {
 			int yy = (d[4] - '0') * 10 + d[5] - '0';
 			if (yy >= 24 && yy < 80) {
@@ -141,6 +236,7 @@ static void parse(void)
 				gps.month = (uint8_t)((d[2] - '0') * 10 + d[3] - '0');
 				gps.year = (uint8_t)yy;
 				gps.have_time = gps.tod_ok = 1; gps.time_src = GPS_TIME_GPS; gps.time_age_s = 0; clk_ms = 0; clk_age_ms = 0;
+				tc_time = 1;
 			}
 		}
 		field(line, 2, g, sizeof g);
@@ -154,16 +250,74 @@ static void parse(void)
 			if (v < 15) v = 0;					// under 1.5 km/h: standing still
 			gps.speed_kmh10 = v;
 			if (v && field(line, 8, f, sizeof f)) { gps.course10 = (uint16_t)scale(f, 1); gps.have_course = 1; }	// (stopped: the course it had)
-			gps.had_fix = 1; gps.age_s = 0; age_ms = 0;
-			fix_kept();	// (EA7JRS: a jump left out, the heading, the average)
-		} else { gps.speed_kmh10 = 0; gps.alt_ok = 0; }
+			gps.had_fix = 1;
+			uint32_t tc_prev_age = gps.age_s, tc_prev_age_ms = age_ms;
+			gps.age_s = 0; age_ms = 0;
+			gt.raw_fix = 1;
+			int tc_hold = 0;
+			if (!gt.disabled) {
+				uint32_t utc = tc_time ? gt_utc() : 0;
+				int32_t toff = utc && gt.synced ? gt_offset(utc) : 0;
+				int tbad = toff > 5000 || toff < -5000;
+				uint32_t interval = gt.good_ms;
+				// queued sentences can be read in one pass: use the GPS interval only to bridge such a short gap
+				if (utc && gt.last_utc && utc > gt.last_utc && utc - gt.last_utc <= 1 && interval < 1000 && !tbad)
+					interval = (utc - gt.last_utc) * 1000u;
+				int pbad = gt.have && gt_jump(gt.lat, gt.lon, gps.lat_e5, gps.lon_e5, interval);
+				if (utc) gt.last_utc = utc;
+				if (!gt.suspect) {
+					if (pbad) gt_trip(GPS_TC_JUMP);
+					if (tbad) gt_trip(GPS_TC_TIME);
+					if (gt.suspect) {
+						gt.cand = 1; gt.c_lat = gps.lat_e5; gt.c_lon = gps.lon_e5; gt.c_ms = 0; gt.c_off = toff; gt.rec_ms = 0;
+					}
+				} else {
+					if (!gt.zero_sats) {
+						int64_t od = (int64_t)toff - gt.c_off;
+						int consistent = gt.cand && !gt_jump(gt.c_lat, gt.c_lon, gps.lat_e5, gps.lon_e5, gt.c_ms ? gt.c_ms : 0);
+						if (gt.cand && !consistent && gt.c_ms < 1000 && interval >= 1000)
+							consistent = !gt_jump(gt.c_lat, gt.c_lon, gps.lat_e5, gps.lon_e5, 1000);
+						if (consistent && (od > 2000 || od < -2000)) consistent = 0;
+						if (gt.cand && consistent && gt.rec_ms >= 30000) {
+							gt.suspect = 0; gt.cand = 0; gt.rec_ms = 0;
+							if (utc) { gt.ref_s = utc; gt.ref_ms = 0; gt.synced = 1; }
+							// the recovered fix is the new baseline for the older smoothing filter
+							lp_ok = 0; av_sla = av_slo = 0; gps.avg_n = 0;
+						} else {
+							if (!consistent) gt.rec_ms = 0;
+							gt.cand = 1; gt.c_lat = gps.lat_e5; gt.c_lon = gps.lon_e5; gt.c_ms = 0; gt.c_off = toff;
+						}
+					} else { gt.cand = 0; gt.rec_ms = 0; }
+				}
+				if (!gt.synced && utc && !gt.suspect) { gt.ref_s = utc; gt.ref_ms = 0; gt.synced = 1; }
+				tc_hold = gt.suspect != 0;
+			}
+			if (tc_hold) { gt_hold(); gps.age_s = tc_prev_age; age_ms = tc_prev_age_ms; }
+			else {
+				fix_kept();	// (EA7JRS: a jump left out, the heading, the average)
+				if (!gt.disabled) gt_save();
+			}
+		} else {
+			gps.speed_kmh10 = 0; gps.alt_ok = 0;
+			gt_loss();
+		}
 		cycle();
 	} else if (!memcmp(type, "GGA", 3)) {
 		field(line, 6, f, sizeof f); gps.quality = (uint8_t)num(f, 0);
 		field(line, 7, f, sizeof f); gps.used = (uint8_t)num(f, 0);
+		gt.zero_sats = (uint8_t)(f[0] && !gps.used);
+		if (!gt.disabled && gt.have && gt.zero_sats && gt.sats && !gt.speed && !gt.off && (gt.raw_fix || gt.suspect)) {
+			if (!(gt.suspect & GPS_TC_LOSS)) gt_trip(GPS_TC_LOSS);
+		}
+		if (gt.suspect && !gt.disabled) {
+			if (gt.zero_sats) { gt.cand = 0; gt.rec_ms = 0; }
+			gt_hold();
+		}
 		if (field(line, 8, f, sizeof f)) gps.hdop10 = (uint16_t)scale(f, 1);
 		if (gps.quality && gps.mode != 2 && field(line, 9, f, sizeof f)) { gps.alt_dm = scale(f, 1); gps.alt_ok = 1; }
 		else if (!gps.quality || gps.mode == 2) gps.alt_ok = 0;	// a 2D fix has no altitude of its own
+		if (gt.suspect && !gt.disabled) gt_hold();
+		else if (!gt.disabled && gt.have && gps.used) gt.sats = 1;
 	} else if (!memcmp(type, "GSA", 3)) {
 		int nf = nfields(line), sysid = 0;
 		field(line, 2, f, sizeof f); gps.mode = (uint8_t)num(f, 0);
@@ -227,6 +381,16 @@ int gps_set_time(int src, int year, int month, int day, int hour, int minute, in
 }
 void gps_tick(uint32_t ms)
 {
+	if (gt.have) gt.good_ms = UINT32_MAX - gt.good_ms < ms ? UINT32_MAX : gt.good_ms + ms;
+	gt.c_ms = UINT32_MAX - gt.c_ms < ms ? UINT32_MAX : gt.c_ms + ms;
+	if (gt.synced) {
+		uint32_t t = gt.ref_ms + ms;
+		gt.ref_s += t / 1000u; gt.ref_ms = (uint16_t)(t % 1000u);
+	}
+	if (gt.suspect && gt.cand) {
+		uint32_t t = gt.rec_ms + ms;
+		gt.rec_ms = (uint16_t)(t > 30000u ? 30000u : t);
+	}
 	if (gps.tod_ok) {		// the clock, by itself
 		clk_ms += ms; while (clk_ms >= 1000) { clk_ms -= 1000; clock_second(); }
 		clk_age_ms += ms; while (clk_age_ms >= 1000) { clk_age_ms -= 1000; gps.time_age_s++; }
@@ -234,11 +398,14 @@ void gps_tick(uint32_t ms)
 	if (rmc_ms < 60000) rmc_ms += ms;
 	if (fix_ms < 600000) fix_ms += ms;	// (EA7JRS)
 	if (quiet_ms < 60000) quiet_ms += ms;
-	if (gps.fix && rmc_ms > 5000) { gps.fix = 0; gps.alt_ok = 0; gps.speed_kmh10 = 0; }	// nothing for 5 s: no longer a fix
+	if ((gps.fix || gt.raw_fix) && rmc_ms > 5000) {
+		if (!gt.suspect || gt.disabled) { gps.fix = 0; gps.alt_ok = 0; gps.speed_kmh10 = 0; }	// nothing for 5 s: no longer a fix
+		if (gt.raw_fix) gt_loss();
+	}
 	if (quiet_ms > 10000 && (gps.nsat || gps.used || gps.mode)) {	// the module is silent (or off)
 		gps.nsat = gps.in_view = gps.used = gps.mode = gps.quality = 0; gps.hdop10 = gps.pdop10 = 0; nusedl = nupend = 0;
 	}
-	if (!gps.fix && gps.had_fix) { age_ms += ms; while (age_ms >= 1000) { age_ms -= 1000; gps.age_s++; } }
+	if ((!gps.fix || (gt.suspect && !gt.disabled)) && gps.had_fix) { age_ms += ms; while (age_ms >= 1000) { age_ms -= 1000; gps.age_s++; } }
 }
 
 // ---- EA7JRS (Copyright (C) 2026 Manuel - EA7JRS): what the radio does with the fixes ----
@@ -275,9 +442,9 @@ static int bearing10(int32_t x, int32_t y)	// the bearing of (east x, north y), 
 	if (x < 0) deg = 3600 - deg;
 	return (deg % 3600 + 3600) % 3600;
 }
-static int32_t lp_la, lp_lo, an_la, an_lo; static uint8_t lp_ok, lp_bad, an_ok, hv_ok;
+static int32_t an_la, an_lo; static uint8_t lp_bad, an_ok, hv_ok;
 static int32_t hx, hy;			// the heading's unit vector x 10000, filtered
-static int64_t av_sla, av_slo;
+
 static void heading_in(int d10, int w)	// a heading measured, weight w of 8
 {
 	int32_t x = sin1000(d10 / 10) * 10, y = sin1000(d10 / 10 + 90) * 10;
@@ -315,6 +482,7 @@ static void fix_kept(void)	// a fix read from RMC: kept or left out, then the he
 }
 int gps_best(int32_t *la, int32_t *lo)
 {
+	if (gt.suspect && !gt.disabled) { *la = gt.lat; *lo = gt.lon; return 1; }
 	if (!gps.fix && !gps.had_fix) return 0;
 	if (gps.fix && gps.avg_n >= 10) { *la = gps.avg_la; *lo = gps.avg_lo; } else { *la = gps.lat_e5; *lo = gps.lon_e5; }
 	return 1;
@@ -330,9 +498,9 @@ int gps_good(void) { return gps.fix && gps.mode != 1 && (!gps.hdop10 || gps.hdop
 
 #define RXN 512			// half a second at 9600 baud: longer than a flash sector takes to erase
 static char rxq[RXN];
-static uint32_t rx_h, rx_t;		// (written and read by the main loop only, never from an interrupt)
-void gps_rx(char c) { if (rx_h - rx_t < RXN) rxq[rx_h++ & (RXN - 1)] = c; else gps.lost++; }
-int gps_rx_get(void) { return rx_t == rx_h ? -1 : (uint8_t)rxq[rx_t++ & (RXN - 1)]; }
+static volatile uint32_t rx_h, rx_t;	// (rx_h moved by gps_sample, also from an interrupt; rx_t by the main loop only)
+void gps_rx(char c) { if (rx_h - rx_t < RXN) { rxq[rx_h & (RXN - 1)] = c; WX_SYNC(); rx_h++; } else gps.lost++; }
+int gps_rx_get(void) { if (rx_t == rx_h) return -1; int c = (uint8_t)rxq[rx_t & (RXN - 1)]; WX_SYNC(); rx_t++; return c; }
 
 void gps_byte(char c)
 {

@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "home.h"
+#include "missed.h"
+#include "farm_view.h"
 #include "analog.h"
 #include "aprs.h"
 #include "board.h"
@@ -52,10 +54,13 @@ static int other_shown(void) { return rv.dual == 2 && !rv.tx; }
 // the side on the receiver now: the side in use, or the other one while dual watch hears it (or PTT B talks on it)
 static __attribute__((noinline)) int rx_side_b(void) { return side_b_now() ^ (other_shown() || (rv.tx && radio_on_b())); }
 // the zone of the side not in use (saved by the * swap; before the first swap it is the dual watch channel, GMRS in WaveX)
-static const char *other_zone_name(void)
+// 1.8-homestead19d (upstream PR #310, issue #309): the zone of the side on the card that is not on the receiver (rv.b_zone,
+// filled by side_view). It was always the saved other side's: while dual watch had side B on the receiver, the lower card
+// showed side A's channel under side B's zone. Before the first * swap there is no saved other side: zone 1, as before
+const char *home_other_zone(void)
 {
-	if (saved.x[140] == 0xB1) return saved.x[141] ? "VFO" : zone_name(saved.x[142]);
-	return zone_name(0);
+	if (saved.x[140] != 0xB1) return zone_name(0);
+	return rv.b_zone == RV_VFO ? "VFO" : zone_name(rv.b_zone);
 }
 static int other_sq_now(void) { unsigned v = (saved.x[150] >> 1) & 15; return v >= 1 && v <= 10 ? (int)v - 1 : ui_setting(SET_SQ)->v; }
 
@@ -286,7 +291,7 @@ static void side_band(int sb, const ui_home_entry_t *entry)
 		b.power = radio_power_now();	// 1.8-homestead: the power this channel really uses (was the radio's setting)
 		b.auto_pow = radio_power_is_auto_now();
 	} else {
-		put_s(b.z, b.vfo_here ? "VFO" : other_zone_name());
+		put_s(b.z, b.vfo_here ? "VFO" : home_other_zone());
 		b.chno = oi + 1;
 		if (!ovfo) { const chan_t *c = zone_chan(oz, oi); b.wide = c->wide; }
 		else { b.wide = rv.wide; }
@@ -468,8 +473,34 @@ void home_last_talker(void)
 			cur.who[sizeof cur.who - 1] = 0;
 		}
 	}
+	char mb[64]; farm_ui_missed_badge(mb);
+	if (mb[0] && !(cur.show && cur.emerg)) {
+		memset(&cur, 0, sizeof cur);
+		cur.show = 2;
+		fit_dots(&f_small, mb, SAFE_W - 12);
+		strncpy(cur.who, mb, sizeof cur.who - 1);
+	}
 	if (lt_valid && !home_full && !memcmp(&cur, &prev_lt, sizeof cur)) return;
 	prev_lt = cur; lt_valid = 1;
+	if (cur.show == 2) {
+		const char *hint = "Hold OK";
+		char txt[48]; strcpy(txt, cur.who);
+		int hw = gfx_text_w(&f_tiny, hint);
+		const font_t *f = &f_small;
+		int room = SAFE_W - 18 - hw;
+		if (gfx_text_w(f, mb) <= room) strcpy(txt, mb);
+		else {
+			f = &f_tiny;
+			if (strlen(mb) < sizeof txt) { strcpy(txt, mb); fit_dots(f, txt, room); }
+		}
+		color_t bg = mc_unseen() ? RGB(150, 80, 0) : C_CARD;
+		gfx_item_t it[2] = {
+			{ f, 6, (int16_t)(LT_Y + (f == &f_small ? 2 : 4)), C_WHITE, txt },
+			{ &f_tiny, (int16_t)(SAFE_W - 6 - hw), (int16_t)(LT_Y + 4), C_WHITE, hint }
+		};
+		gfx_text_panel(0, LT_Y, SAFE_W, LT_H, bg, it, 2);
+		return;
+	}
 	color_t *row = ui_line;
 	const font_t *af = cur.where_len ? &f_tiny : &f_small;
 	int ay = cur.where_len ? LT_Y + 4 : LT_Y + 2;
@@ -544,6 +575,10 @@ void home_status(void)
 					if (yy >= cy - 6 && yy <= cy + 3 && d2 <= 30 && d2 >= 8) row[k] = pin;
 				}
 				if (yy > cy + 3 && yy <= cy + 11) { int w = yy < cy + 7 ? 3 - (yy - cy - 4) : (cy + 11 - yy) / 2; if (w < 0) w = 0; px_rect(row, cx - w, cx + w + 1, pin); }
+			}
+			if (gps_check_suspect()) {
+				gfx_item_t gt = { &f_tiny, 26, 3, C_ORANGE, "GPS?" };
+				gfx_text_row(row, 0, yy, SAFE_W, &gt, 1);
 			}
 			if (rv.dual) {
 				int dwa = radio_dw_reply_armed();

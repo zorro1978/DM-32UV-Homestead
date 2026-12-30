@@ -31,6 +31,8 @@ void dmr_stop(void);			// back to FM (the caller retunes)
 int dmr_active(void);
 int dmr_tx(int on, uint32_t tx_hz, int power, uint32_t dst, int group, uint32_t src);	// PTT; 0 = refused / ended
 int dmr_transmitting(void);
+uint32_t dmr_mic_loud_age_ms(void);	// 1.8-homestead19d: ms since the mic was last above near-silence on DMR TX (0xFFFFFFFF: never)
+void dmr_mic_loud_reset(void);
 int dmr_data_busy(void);		// bounded receive hold for addressed data
 void dmr_poll(void);			// main loop: codec work, receiver upkeep
 void dmr_set_repeater(int on);		// a repeater channel: aligned transmit, wake-up when not heard
@@ -117,6 +119,33 @@ int dmr_send_range(uint32_t tx_hz, int power, uint32_t src, uint32_t dst, int is
                    uint8_t dist_idx, uint8_t half_deg, uint16_t bearing_deg, int has_gps, int32_t lat_e5, int32_t lon_e5, uint16_t dist_m);
 // the hotspot: every burst heard (kind: data type, or 0x100 | voice burst 1-6 = A-F, d its 12 / 27 bytes), and raw
 // bursts to send in direct-mode timing (type: data type with its 10 / 12 / 18 / 24 bytes, or 0x80 | voice index 0-5)
+// 1.8-homestead18: Farm Mesh (WXM), Fleet Go Dark (WXG), OTA Rekey (WXK), Voice Relay TX
+int dmr_send_mesh_relay(uint32_t tx_hz, int power, uint32_t my_id, uint32_t orig_src, uint32_t orig_dst,
+                        int is_group, uint32_t msg_id, uint8_t hops_left, const uint8_t *inner, uint8_t inner_len);
+int dmr_send_mesh_receipt(uint32_t tx_hz, int power, uint32_t my_id, uint32_t dst, uint32_t msg_id, uint8_t hops);
+int dmr_send_godark(uint32_t tx_hz, int power, uint32_t src, uint8_t seq, int go_light, int silent, int is_ack, uint32_t dst);
+int dmr_send_rekey_offer(uint32_t tx_hz, int power, uint32_t src, uint32_t dst, uint8_t sess, uint8_t slot, uint8_t kid,
+                         const uint8_t kcv[3], const uint8_t key[32]);
+int dmr_send_rekey_ack(uint32_t tx_hz, int power, uint32_t src, uint32_t dst, uint8_t sess, uint8_t slot, uint8_t kid, const uint8_t kcv[2]);
+int dmr_send_rekey_commit(uint32_t tx_hz, int power, uint32_t src, uint8_t sess, uint8_t slot, uint8_t kid, uint8_t delay_s, const uint8_t kcv[3]);
+int dmr_send_rekey_abort(uint32_t tx_hz, int power, uint32_t src, uint8_t sess);
+int dmr_tx_vrelay_start(uint32_t tx_hz, int power, uint32_t dst, int group, uint32_t src);
+int dmr_tx_vrelay_active(void);
+int dmr_take_key_adopted(void);
+// 1.8-homestead19: Directed Smart Relay (WXM), Neighbor/Relay Beacon (WXN), Rally Recall (WXV), Stun/Wipe/Untrust (WXZ)
+int dmr_send_mesh_relay_ex(uint32_t tx_hz, int power, uint32_t my_id, uint32_t orig_src, uint32_t orig_dst,
+                           int is_group, uint32_t msg_id, uint8_t hops_left, uint32_t relay_id,
+                           const uint8_t *inner, uint8_t inner_len);
+int dmr_send_mesh_receipt_ex(uint32_t tx_hz, int power, uint32_t my_id, uint32_t dst, uint32_t msg_id,
+                             uint8_t hops, uint8_t via_slot);
+int dmr_send_nbr_beacon(uint32_t tx_hz, int power, uint32_t src, uint8_t batt_pct, int is_parked,
+                        const int8_t peer_rssi[5]);
+int dmr_send_rally(uint32_t tx_hz, int power, uint32_t src, uint32_t dst, int is_group, uint8_t sub,
+                   uint8_t seq, uint8_t wp_idx, uint8_t countdown_min, int32_t lat_e5, int32_t lon_e5);
+int dmr_send_sec_cmd(uint32_t tx_hz, int power, uint32_t src, uint32_t target_id, int is_group,
+                     uint8_t action, uint32_t ctr, const uint8_t mac4[4]);
+int dmr_take_sec_wipe_due(void);
+int dmr_send_wx_alert(uint32_t tx_hz, int power, uint32_t src, uint8_t seq, uint8_t noaa_idx);
 extern void (*dmr_raw_rx)(int kind, const volatile uint8_t *d, int crc_ok, int slot);
 int dmr_raw_space(void);
 int dmr_raw_push(int type, const uint8_t *d, int len);

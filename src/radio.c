@@ -46,6 +46,9 @@ static void pager_feed(const int16_t *b, int n) { if (pager_mode != 2) pocsag_sa
 static int c4fm_gps;			// EA7JRS: Settings > Share GPS: our position in C4FM too, and in M17's LSF META (PR #113)
 #include "dmr.h"
 #include "farm.h"
+#include "missed.h"
+#include "fleetcheck.h"
+static const mc_t *mc_tx_override;	// 1.8-homestead19e: one talk-back transmission from the Missed Calls list
 #include "geo.h"
 #include "nxdn.h"
 #include "p25.h"
@@ -552,7 +555,7 @@ static int side_sq(const side_t *s) { const chan_t *c = side_ch(s); return c && 
 static void side_view(const side_t *s)	// the card of the side not on the receiver
 {
 	const chan_t *c = side_ch(s);
-	strcpy(rv.b_name, c ? (c->name[0] ? c->name : "CHANNEL") : "VFO");
+	strcpy(rv.b_name, c ? (c->name[0] ? c->name : "CHANNEL") : "VFO"); rv.b_zone = c ? s->zone : RV_VFO;	// 1.8-homestead19d (PR #310)
 	rv.b_hz = side_rx(s); rv.b_mode = (uint8_t)side_mode(s); rv.b_tone = side_rtone(s);
 	rv.b_cc = (uint8_t)(c ? c->cc : s->cc); rv.b_ts = (uint8_t)(c ? c->ts : s->ts); rv.b_tg = c ? c->tg : s->tg;
 }
@@ -1240,9 +1243,9 @@ static void tune(void)
 		int cc = ch_cc(), ts = ch_ts();
 		if (dmr_active()) dmr_stop();
 		dmr_set_my_id(dmr_me());
+		dmr_set_repeater(radio_tx_hz() != hz);	// a split channel is a repeater's (before dmr_start so rx_restart sets 0xC4, #302)
 		dmr_start(hz, cc, ts);
 		{ uint32_t g[12]; int n = vfo ? 0 : zone_chan(zone, idx)->rxg ? chans_rxg(zone_chan(zone, idx)->rxg, 0, g) : 0; dmr_rx_groups(g, n); }	// 1.1.3
-		dmr_set_repeater(radio_tx_hz() != hz);	// a split channel is a repeater's
 		rf.hz = hz;
 		view();
 		return;
@@ -1524,7 +1527,7 @@ static void permit_tone(void)		// 1.8-homestead9: distinct ascending triple chir
 	int a = beep_scale(6000);	// (at the Beep level)
 	for (int k = 0; k < n; k++) {
 		for (int i = 0; i < 160; i++) f[i] = (int16_t)(i < 120 ? (((i * hz[k] * 2 / 8000) & 1) ? a : -a) : 0);
-		voice_out(f);
+		voice_beep(f);			// PR #294: beeps start after two frames, as before (voice_out now waits 60 ms)
 	}
 	delay_ms(wms);
 }
@@ -1541,6 +1544,7 @@ static void ptt_b_done(void)	// the other-side transmission is over: the side in
 }
 int radio_ptt(int down)
 {
+	if (down && farm_sec_is_stunned()) { why = "Radio STUNNED"; return 0; }
 	if (down && !txing && !ptt_keep_b) radio_b_back();	// dual watch: PTT talks on the side in use (1.8: also ends a short look at B, so a refused PTT can't leave the receiver there)
 	if (down && !txing) { why = ""; c7_mic_gain(digital_now() && mic_dig_db != 0xFF ? mic_dig_db : mic_fm_db); }	// a new transmission: no leftover message (e.g. "Call update sent") when it ends
 	if (!down) {
@@ -1703,6 +1707,10 @@ int radio_ptt(int down)
 		if (call_dst) { tg = call_dst; grp = 0; }	// in a call: to that radio only
 		if (gw_once && gw_tg) { tg = gw_tg; grp = 0; }	// a gateway command: a private call (4000 unlinks)
 		gw_once = 0;
+		if (mc_tx_override) {
+			if (mc_tx_override->kind == MC_GROUP) { tg = mc_tx_override->dst; grp = 1; }
+			else { tg = mc_tx_override->src; grp = 0; }
+		}
 		if (!dmr_me()) { why = "Set your DMR ID (Contacts)"; return 0; }
 		// unlocked build: the ham-band / GMRS encryption lockout ("No encryption on ham or GMRS") is removed
 		if (!dmr_tx(1, hz, power_now(), tg ? tg : 9, grp, dmr_me())) { why = rf_tx_why(radio_tx_hz(), digital_now()); return 0; }
@@ -2135,6 +2143,8 @@ static void wxtext_homing_service(uint32_t ms)
 		if (!wxt.sending) wxtext_send("@?");
 	}
 }
+static uint8_t base_wx_dwelling;
+
 static void pump(uint32_t ms)
 {
 	// the Pager's samples come from the tap (radio_tick). 1.4: and every other tap's (P25, NXDN, dPMR, YSF, M17, D-STAR,
@@ -2176,6 +2186,7 @@ static void pump(uint32_t ms)
 	if ((want & DEC_AUDIO) && rf.open) net_audio(buf, n);	// only while the squelch is open
 	if (want & DEC_SIG) an_samples(buf, n);
 	if (want & DEC_SAME) same_samples(buf, n);
+	if (base_wx_dwelling) farm_wx_feed_pcm(buf, n, 8000, farm_ms);
 	if (want & DEC_TEXT) wxtext_samples_hp(buf, n);
 	}
 }
@@ -2417,6 +2428,105 @@ int radio_farm_start_move(uint8_t target_idx)
 	farm_move_start(target_idx, ++farm_j17_seq);
 	return 1;
 }
+int radio_farm_start_godark(int go_light, int silent)
+{
+	if (!dmr_active() || (digital_now() != 1 || hot_on || t3_on) || dmr_call.active || dmr_data_busy() || !dmr_me()) return 0;
+	uint8_t seq = ++farm_j17_seq;
+	farm_godark_start(go_light, silent, seq);
+	if (dmr_send_godark(radio_tx_hz(), power_now(), dmr_me(), seq, go_light, silent, 0, 0xFFFFFFu)) {
+		sms_tx = 4; txing = 1; tx_ms = 0; rv.tx = 1; rv.rx = 0; changed = 1;
+		return 1;
+	}
+	return 0;
+}
+
+int radio_farm_start_rekey(uint8_t target_mask, uint8_t new_slot, uint8_t new_kid)
+{
+	if (!dmr_active() || (digital_now() != 1 || hot_on || t3_on) || !dmr_me() || farm_emcon_is_on()) return 0;
+	uint32_t mix = board_ticks() ^ (uint32_t)rf.rssi_raw ^ ((uint32_t)gps.sentences << 8);
+	return farm_rekey_start(target_mask, new_slot, new_kid, mix, dmr_me());
+}
+
+int radio_farm_abort_rekey(void)
+{
+	int send_ab = 0; uint8_t sess = 0;
+	farm_rekey_abort(&send_ab, &sess);
+	if (send_ab && dmr_active() && digital_now() == 1 && !hot_on && !t3_on && !dmr_call.active && !dmr_data_busy() && dmr_me()) {
+		if (dmr_send_rekey_abort(radio_tx_hz(), power_now(), dmr_me(), sess)) {
+			sms_tx = 4; txing = 1; tx_ms = 0; rv.tx = 1; rv.rx = 0; changed = 1;
+		}
+	}
+	return 1;
+}
+
+static void sync_active_key_to_saved(void)
+{
+	farm_key_apply_to_saved(&saved.x[67], &saved.x[68]);
+	settings_dirty();
+}
+
+int radio_farm_send_nbr_beacon(void)
+{
+	if (farm_sec_is_stunned() || farm_emcon_is_on()) return 0;
+	if (!dmr_active() || (digital_now() != 1 || hot_on || t3_on) || dmr_call.active || dmr_data_busy() || !dmr_me()) return 0;
+	int8_t rep[FARM_FLEET_N];
+	farm_nbr_build_report(farm_ms, rep);
+	if (dmr_send_nbr_beacon(radio_tx_hz(), power_now(), dmr_me(), rv.battery, farm_parked_role_code(), rep)) {
+		sms_tx = 4; txing = 1; tx_ms = 0; rv.tx = 1; rv.rx = 0; changed = 1;
+		return 1;
+	}
+	return 0;
+}
+
+int radio_farm_start_rally(uint8_t wp_idx, uint8_t countdown_min)
+{
+	if (farm_sec_is_stunned() || farm_emcon_is_on()) return 0;
+	if (!dmr_active() || (digital_now() != 1 || hot_on || t3_on) || dmr_call.active || dmr_data_busy() || !dmr_me()) return 0;
+	uint8_t seq = ++farm_j17_seq;
+	int32_t la = gps.fix ? gps.lat_e5 : 0, lo = gps.fix ? gps.lon_e5 : 0;
+	if (!farm_rally_start(dmr_me(), wp_idx, countdown_min, la, lo, seq)) return 0;
+	const farm_rally_t *rl = farm_rally_state();
+	if (dmr_send_rally(radio_tx_hz(), power_now(), dmr_me(), 0xFFFFFFu, 1, 1u, rl->seq, rl->wp_idx, rl->countdown_min, rl->lat_e5, rl->lon_e5)) {
+		sms_tx = 4; txing = 1; tx_ms = 0; rv.tx = 1; rv.rx = 0; changed = 1;
+		return 1;
+	}
+	return 0;
+}
+
+int radio_farm_rally_stand_down(void)
+{
+	uint8_t seq = 0;
+	if (!farm_rally_stand_down(&seq)) return 0;
+	if (!farm_sec_is_stunned() && !farm_emcon_is_on() && dmr_active() && digital_now() == 1 && !hot_on && !t3_on && !dmr_call.active && !dmr_data_busy() && dmr_me()) {
+		if (dmr_send_rally(radio_tx_hz(), power_now(), dmr_me(), 0xFFFFFFu, 1, 5u, seq, 0, 0, 0, 0)) {
+			sms_tx = 4; txing = 1; tx_ms = 0; rv.tx = 1; rv.rx = 0; changed = 1;
+		}
+	}
+	return 1;
+}
+
+int radio_farm_send_sec_cmd(uint32_t target_id, uint8_t action)
+{
+	if (farm_sec_is_stunned() || farm_emcon_is_on()) return 0;
+	if (!dmr_active() || (digital_now() != 1 || hot_on || t3_on) || dmr_call.active || dmr_data_busy() || !dmr_me()) return 0;
+	uint32_t ctr = 0; uint8_t mac4[4];
+	if (!farm_sec_prepare_tx(dmr_me(), target_id, action, &ctr, mac4)) return 0;
+	int is_grp = (action == FARM_SEC_ACT_UNTRUST || action == FARM_SEC_ACT_RETRUST) ? 1 : 0;
+	if (dmr_send_sec_cmd(radio_tx_hz(), power_now(), dmr_me(), target_id, is_grp, action, ctr, mac4)) {
+		sms_tx = 4; txing = 1; tx_ms = 0; rv.tx = 1; rv.rx = 0; changed = 1;
+		return 1;
+	}
+	return 0;
+}
+
+void radio_farm_panic_wipe(void)
+{
+	farm_sec_wipe_execute(saved.x);
+	settings_dirty();
+	settings_flush();
+	power_off();
+}
+
 int radio_farm_move_next(void)
 {
 	int cur = radio_farm_cur_ch_idx();
@@ -2701,6 +2811,49 @@ static uint8_t digital_level(int on)
 	}
 	return on ? lv ? lv : 1 : 0;
 }
+// ---- 1.8-homestead19d: stuck-PTT / pocket-key detector ----
+// A voice transmission (DMR or FM, from the PTT or VOX) that has lasted over 10 s with the mic near silence for 10 s
+// straight shows "PTT STUCK?" with a chirp, and unkeys 3 s later unless speech or a key press comes. Skipped for data
+// (texts, farm replies, mesh, Voice Relay re-sends, WX alerts: radio_sending_data), the hotspot, and while Distress or
+// Duress is active. Setting: Farm Tools > Parked Relay, key 7 (default On). The TX timeout stays as the backstop.
+#define STUCK_TX_MS 10000u
+#define STUCK_QUIET_MS 10000u
+#define STUCK_UNKEY_MS 3000u
+#define STUCK_MIC_FM 400
+static uint32_t stk_quiet_ms, stk_warn_ms, stk_key_ms;
+static uint8_t stk_on, stk_warned, stk_key;
+void radio_stuck_key(void) { stk_key = 1; }
+static void stuck_reset(void) { stk_on = 0; stk_warned = 0; stk_quiet_ms = 0; stk_warn_ms = 0; stk_key_ms = 0; }
+static void stuck_tick(uint32_t ms)
+{
+	int dmr = dmr_active();
+	if (!txing || !farm_stuck_ptt_on() || radio_sending_data() || hot_on || (!dmr && digital_now()) ||
+	    farm_distress_tx_active() || farm_duress_tx_active()) { stuck_reset(); return; }
+	if (!stk_on) { stk_on = 1; stk_quiet_ms = 0; stk_warned = 0; stk_key_ms = STUCK_QUIET_MS; if (dmr) dmr_mic_loud_reset(); }
+	int silent;
+	if (dmr) { uint32_t age = dmr_mic_loud_age_ms(); silent = age >= ms; }
+	else { int v = rf_mic_level(); silent = v >= 0 && v < STUCK_MIC_FM; }
+	if (stk_key) { stk_key = 0; stk_key_ms = 0; stk_quiet_ms = 0; if (stk_warned) ui_toast(""); stk_warned = 0; silent = 0; }
+	if (!silent) { stk_quiet_ms = 0; if (stk_warned) { stk_warned = 0; ui_toast(""); } return; }
+	if (stk_quiet_ms < 60000u) stk_quiet_ms += ms;
+	if (stk_key_ms < 60000u) stk_key_ms += ms;
+	if (!stk_warned) {
+		if (tx_ms >= STUCK_TX_MS && stk_quiet_ms >= STUCK_QUIET_MS && stk_key_ms >= STUCK_QUIET_MS) {
+			stk_warned = 1; stk_warn_ms = 0;
+			ui_toast("PTT STUCK?");
+			beep_quick(1800, 120);
+		}
+		return;
+	}
+	stk_warn_ms += ms;
+	if (stk_warn_ms >= STUCK_UNKEY_MS) {
+		stuck_reset();
+		radio_ptt(0);
+		why = "PTT stuck: unkeyed";
+		ui_toast("PTT stuck: unkeyed");
+	}
+}
+
 void radio_tick(uint32_t ms)
 {
 	farm_ms += ms;
@@ -2952,7 +3105,7 @@ void radio_tick(uint32_t ms)
 			return;
 		}
 		if (txing && dmr_tx_woke_take()) { why = "Repeater OK"; rpt_ok = 1; changed = 1; if (rpt_st) rpt_st = 2; }
-		if (txing) { if (farm_replay_playing()) { farm_replay_abort(); voice_stop(); } tx_ms += ms; if (tot_s && tx_ms >= tot_s * 1000) { radio_ptt(0); why = "Transmit timeout"; changed = 1; } return; }
+		if (txing) { if (farm_replay_playing()) { farm_replay_abort(); voice_stop(); } tx_ms += ms; if (tot_s && tx_ms >= tot_s * 1000) { radio_ptt(0); why = "Transmit timeout"; changed = 1; } stuck_tick(ms); return; }	// 1.8-homestead19d
 		// 1.5 (GitHub #75): an answer owed to a stock radio (private call request, radio check, call alert, a confirmed
 		// text): only with Settings > DMR replies on, on a channel that transmits, not as the cable's hotspot or scanning
 		dmr_set_my_id(dmr_me());
@@ -2978,6 +3131,132 @@ void radio_tick(uint32_t ms)
 			farm_homing_tick(ms);
 			if (dmr_gps_reply_poll(radio_tx_hz(), power_now(), dmr_gps_reply && tx_ok, gps.fix, gps.lat_e5, gps.lon_e5)) { sms_tx = 4; txing = 1; tx_ms = 0; rv.tx = 1; rv.rx = 0; changed = 1; return; }
 			if (dmr_farm_reply_poll(radio_tx_hz(), power_now(), tx_ok, gps.fix, gps.lat_e5, gps.lon_e5)) { sms_tx = 4; txing = 1; tx_ms = 0; rv.tx = 1; rv.rx = 0; changed = 1; return; }
+			{
+				uint64_t utc_s18 = (gps.have_time && gps.tod_ok) ? farm_utc_epoch_s(2000 + gps.year, gps.month, gps.day, gps.hour, gps.minute, gps.second) : 0;
+				int has_utc18 = (gps.have_time && gps.tod_ok);
+				if (dmr_take_key_adopted()) {
+					if (farm_rekey_auto_adopt(utc_s18)) sync_active_key_to_saved();
+				}
+				int ksw = 0;
+				if (farm_key_rot_tick(has_utc18, utc_s18, &ksw) && ksw) sync_active_key_to_saved();
+
+				int gd_tx = 0; uint8_t gd_gl = 0, gd_sil = 0, gd_sq = 0;
+				farm_godark_tick(ms, &gd_tx, &gd_gl, &gd_sil, &gd_sq);
+				if (gd_tx && tx_ok && !dmr_call.active && !dmr_data_busy()) {
+					if (dmr_send_godark(radio_tx_hz(), power_now(), dmr_me(), gd_sq, gd_gl, gd_sil, 0, 0xFFFFFFu)) {
+						sms_tx = 4; txing = 1; tx_ms = 0; rv.tx = 1; rv.rx = 0; changed = 1; return;
+					}
+				}
+				farm_rekey_tx_t rktx; int rksw = 0;
+				int rk_due = farm_rekey_tick(ms, has_utc18, utc_s18, &rktx, &rksw);
+				if (rksw) sync_active_key_to_saved();
+				if (rk_due && !farm_emcon_is_on() && tx_ok && !dmr_call.active && !dmr_data_busy()) {
+					int sent = 0;
+					if (rktx.kind == FARM_RK_TX_OFFER)
+						sent = dmr_send_rekey_offer(radio_tx_hz(), power_now(), dmr_me(), rktx.dst, rktx.session_id, rktx.new_slot, rktx.new_kid, rktx.kcv, rktx.new_key);
+					else if (rktx.kind == FARM_RK_TX_COMMIT)
+						sent = dmr_send_rekey_commit(radio_tx_hz(), power_now(), dmr_me(), rktx.session_id, rktx.new_slot, rktx.new_kid, rktx.delay_s, rktx.kcv);
+					else if (rktx.kind == FARM_RK_TX_ABORT)
+						sent = dmr_send_rekey_abort(radio_tx_hz(), power_now(), dmr_me(), rktx.session_id);
+					if (sent) { sms_tx = 4; txing = 1; tx_ms = 0; rv.tx = 1; rv.rx = 0; changed = 1; return; }
+				}
+				// 1.8-homestead19: Stun blocks all TX; execute remote Wipe right after ACK TX
+				if (dmr_take_sec_wipe_due()) {
+					farm_sec_wipe_execute(saved.x);
+					settings_dirty();
+				}
+				if (farm_sec_take_wipe_reboot()) {
+					settings_flush();
+					power_off();
+				}
+				if (farm_sec_is_stunned()) tx_ok = 0;
+
+				uint8_t gps_mph19 = (gps.fix && gps.speed_kmh10 > 0) ? (uint8_t)((gps.speed_kmh10 * 10u) / 161u) : 0u;
+				farm_parked_note_batt(rv.battery_mv, txing, farm_ms);
+				int pk_bcn = 0, pk_off = 0;
+				farm_parked_tick(ms, gps.fix, gps.lat_e5, gps.lon_e5, gps_mph19, &pk_bcn, &pk_off);
+				if (pk_off) backlight_hard_off();
+
+				int ch_busy = (txing || dmr_call.active || dmr_data_busy() || rv.rx);
+				if (pk_bcn && !farm_emcon_is_on() && tx_ok && !ch_busy && dmr_me()) {
+					int8_t rep[FARM_FLEET_N];
+					farm_nbr_build_report(farm_ms, rep);
+					if (dmr_send_nbr_beacon(radio_tx_hz(), power_now(), dmr_me(), rv.battery, farm_parked_role_code(), rep)) {
+						sms_tx = 4; txing = 1; tx_ms = 0; rv.tx = 1; rv.rx = 0; changed = 1; return;
+					}
+				}
+				farm_mesh_tx_t mtx;
+				if (farm_mesh_tick(ms, ch_busy, &mtx) && tx_ok && dmr_me()) {
+					int rpwr = farm_parked_relay_power(power_now());
+					if (dmr_send_mesh_relay_ex(radio_tx_hz(), rpwr, dmr_me(), mtx.orig_src, mtx.orig_dst,
+					                           mtx.is_group, mtx.msg_id, mtx.hops_left, mtx.relay_id, mtx.inner, mtx.inner_len)) {
+						farm_parked_note_relay_tx(600u);
+						sms_tx = 4; txing = 1; tx_ms = 0; rv.tx = 1; rv.rx = 0; changed = 1; return;
+					}
+				}
+				if (!ch_busy && tx_ok && dmr_me() && farm_rel_tick(ms, dmr_me(), farm_ms, &mtx)) {
+					if (dmr_send_mesh_relay_ex(radio_tx_hz(), power_now(), dmr_me(), mtx.orig_src, mtx.orig_dst,
+					                           mtx.is_group, mtx.msg_id, mtx.hops_left, mtx.relay_id, mtx.inner, mtx.inner_len)) {
+						sms_tx = 4; txing = 1; tx_ms = 0; rv.tx = 1; rv.rx = 0; changed = 1; return;
+					}
+				}
+				{
+					// 1.8-homestead19: Base VHF<->UHF Farm Bridge (dwell + cross-band data relay)
+					uint8_t br_ch = 0;
+					if (!base_wx_dwelling && !ch_busy && tx_ok && dmr_me() && farm_bridge_pop_data(&br_ch, &mtx)) {
+						radio_farm_switch_freq(farm_ch_hz[br_ch], 0, 0);
+						int rpwr = farm_parked_relay_power(power_now());
+						if (dmr_send_mesh_relay_ex(radio_tx_hz(), rpwr, dmr_me(), mtx.orig_src, mtx.orig_dst,
+						                           mtx.is_group, mtx.msg_id, 1u, 0u, mtx.inner, mtx.inner_len)) {
+							farm_parked_note_relay_tx(600u);
+							sms_tx = 4; txing = 1; tx_ms = 0; rv.tx = 1; rv.rx = 0; changed = 1; return;
+						}
+					}
+					if (!base_wx_dwelling && farm_bridge_tick(ms, ch_busy, &br_ch)) {
+						radio_farm_switch_freq(farm_ch_hz[br_ch], 0, 0);
+					}
+					// 1.8-homestead19: Base NOAA 1050 Hz Weather Alert Watch
+					int wx_dw = 0, wx_tx = 0; uint32_t wx_hz = 0; uint8_t wx_sq = 0;
+					farm_wx_tick(ms, ch_busy, farm_ms, &wx_dw, &wx_hz, &wx_tx, &wx_sq);
+					if (wx_dw && !base_wx_dwelling && !ch_busy) {
+						base_wx_dwelling = 1;
+						rf_tune(wx_hz, 1, 0);
+					} else if (!wx_dw && base_wx_dwelling) {
+						base_wx_dwelling = 0;
+						tune();
+					}
+					if (wx_tx && !base_wx_dwelling && !farm_emcon_is_on() && tx_ok && !ch_busy && dmr_me()) {
+						if (dmr_send_wx_alert(radio_tx_hz(), farm_parked_relay_power(power_now()), dmr_me(), wx_sq, farm_wx_ch_idx())) {
+							sms_tx = 4; txing = 1; tx_ms = 0; rv.tx = 1; rv.rx = 0; changed = 1; return;
+						}
+					}
+				}
+				farm_vrelay_job_t vrj;
+				if (!base_wx_dwelling && farm_vrelay_tick(ms, ch_busy, &vrj) && tx_ok && dmr_me()) {
+					int cur_ch = farm_freq_to_idx(rf.hz);
+					int opp_ch = (cur_ch >= 0) ? farm_bridge_vrelay_target_ch((uint8_t)cur_ch) : -1;
+					if (opp_ch >= 0) radio_farm_switch_freq(farm_ch_hz[opp_ch], 0, 0);
+					int rpwr = farm_parked_relay_power(power_now());
+					if (dmr_tx_vrelay_start(radio_tx_hz(), rpwr, vrj.dst, vrj.is_group, dmr_me())) {
+						farm_parked_note_relay_tx((uint32_t)vrj.frames * 20u);
+						sms_tx = 4; txing = 1; tx_ms = 0; rv.tx = 1; rv.rx = 0; changed = 1; return;
+					} else {
+						farm_vrelay_tx_done();
+					}
+				}
+				{
+					int ral_cmd = 0, ral_mov = 0, ral_arr = 0;
+					farm_rally_tick(ms, gps.fix, gps.lat_e5, gps.lon_e5, gps_mph19, &ral_cmd, &ral_mov, &ral_arr);
+					if (!farm_emcon_is_on() && tx_ok && !ch_busy && dmr_me()) {
+						const farm_rally_t *rl = farm_rally_state();
+						int rsent = 0;
+						if (ral_cmd) rsent = dmr_send_rally(radio_tx_hz(), power_now(), dmr_me(), 0xFFFFFFu, 1, 1u, rl->seq, rl->wp_idx, rl->countdown_min, rl->lat_e5, rl->lon_e5);
+						else if (ral_arr && rl->sender_id) rsent = dmr_send_rally(radio_tx_hz(), power_now(), dmr_me(), rl->sender_id, 0, 4u, rl->seq, 0, 0, 0, 0);
+						else if (ral_mov && rl->sender_id) rsent = dmr_send_rally(radio_tx_hz(), power_now(), dmr_me(), rl->sender_id, 0, 3u, rl->seq, 0, 0, 0, 0);
+						if (rsent) { sms_tx = 4; txing = 1; tx_ms = 0; rv.tx = 1; rv.rx = 0; changed = 1; return; }
+					}
+				}
+			}
 			{
 				int mv_tx = 0, mv_sw = 0; uint8_t mv_tgt = 0, mv_seq = 0, mv_swt = 0;
 				farm_move_tick(ms, &mv_tx, &mv_tgt, &mv_seq, &mv_sw, &mv_swt);
@@ -3117,6 +3396,8 @@ void radio_tick(uint32_t ms)
 						}
 					} else if (dmr_farm_ev.kind == 'q') {
 						farm_move_on_ack(dmr_farm_ev.from, dmr_farm_ev.extra8, dmr_farm_ev.code);
+					} else if (dmr_farm_ev.kind == 'g') {
+						farm_godark_on_ack(dmr_farm_ev.from, dmr_farm_ev.extra8);
 					} else if (dmr_farm_ev.kind == 'V') {
 						farm_act_add(dmr_farm_ev.from, FARM_ACT_SPEED, dmr_farm_ev.rssi, farm_ms, act_has_d, act_mi10, act_dir);
 					} else if (dmr_farm_ev.kind == 'R') {
@@ -3230,6 +3511,7 @@ void radio_tick(uint32_t ms)
 	if (txing) {
 		tx_ms += ms;
 		if (tot_s && tx_ms >= tot_s * 1000) { radio_ptt(0); why = "Transmit timeout"; changed = 1; }
+		stuck_tick(ms);	// 1.8-homestead19d
 		return;
 	}
 	if (hold) return;
@@ -3490,4 +3772,191 @@ int radio_dstar_dev(int step)
 	int i = (saved.x[121] >> 1) & 7; if (i > 4) i = 0;
 	if (step >= 0) { i = (i + 1) % 5; saved.x[121] = (uint8_t)((saved.x[121] & ~0x0E) | i << 1); settings_dirty(); }
 	return dev[i];
+}
+
+// ---- 1.8-homestead19e: Missed-Call Badge: capture the channel the receiver is on; talk back through normal radio_ptt ----
+static void mc_snapshot(mc_t *e)
+{
+	memset(e, 0, sizeof *e);
+	e->hz = base_rx(); e->tx = base_tx();
+	e->zone = vfo ? MC_VFO : (uint8_t)zone;
+	e->idx = vfo ? 0 : (uint16_t)idx;
+	e->cc = (uint8_t)((ch_cc() & 15) | (ch_ts() == 2 ? 0x10 : 0) | ((rpt_mode & 3) << 5));
+	e->clock = gps.tod_ok && gps.time_src == GPS_TIME_GPS ? (uint16_t)(rv.hour * 60 + rv.minute) : MC_NO_TIME;
+	if (e->clock != MC_NO_TIME && e->clock >= 1440) e->clock = MC_NO_TIME;
+}
+
+void radio_mc_tick(uint32_t ms, int dark, int muted)
+{
+	static uint32_t fev;
+	mc_t e;
+	int active = 0;
+	int dig = digital_now();
+	muted = muted || hold;
+	if (!txing && !rv.tx && !hot_on) {
+		if (dig == 1 && dmr_call.active && !dmr_call.filtered && dmr_call.src) {
+			uint32_t me = dmr_me();
+			if (dmr_call.src != me && dmr_call.src != saved.dmr_id &&
+			    (dmr_call.group || (dmr_call.dst && (dmr_call.dst == me || dmr_call.dst == saved.dmr_id)))) {
+				mc_snapshot(&e);
+				e.src = dmr_call.src; e.dst = dmr_call.dst;
+				e.kind = dmr_call.group ? MC_GROUP : MC_PRIVATE;
+				active = 1;
+				if (crypt_rx_state() == 2) muted = 1;
+			}
+		} else if (dig == 0 && rv.rx && rf.open && !mon && !b_peek && sq_now() > 0 && (farm_mc_opts() & 8)) {
+			mc_snapshot(&e);
+			e.kind = MC_FM;
+			e.dst = radio_tx_tone();	// FM: keep the transmit tone for a VFO talk-back
+			active = 1;
+		}
+	}
+	if (fev != dmr_farm_ev.seq) {
+		fev = dmr_farm_ev.seq;
+		if (dmr_farm_ev.kind == 'S' && dmr_farm_ev.code == FARM_STAT_CALL && dmr_farm_ev.from &&
+		    dmr_farm_ev.from != dmr_me() && dig == 1) {
+			mc_t d;
+			mc_snapshot(&d);
+			d.kind = MC_CALLME; d.src = dmr_farm_ev.from; d.dst = dmr_me();
+			// the voice call, if any, keeps its own state
+			mc_tick(ms, active ? &e : 0, dmr_stats.terms, dark, muted);
+			mc_data(&d, dark, muted);
+			return;
+		}
+	}
+	mc_tick(ms, active ? &e : 0, dmr_stats.terms, dark, muted);
+}
+
+const char *radio_mc_channel(const mc_t *e, char *buf)
+{
+	if (!e) return "";
+	if (e->zone == MC_VFO) return "VFO";
+	if (e->zone < zone_count() && e->idx < zone_len(e->zone)) {
+		const chan_t *c = zone_chan(e->zone, e->idx);
+		if (c && c->rx == e->hz) return c->name[0] ? c->name : "CHANNEL";
+	}
+	(void)buf;
+	return "Changed CH";
+}
+
+int radio_mc_ptt(const mc_t *e)
+{
+	if (!e || txing) { why = "Radio busy"; return 0; }
+	if (hot_on || sat_was.on || call_hold || force_fm) { why = "Leave this mode to call back"; return 0; }
+	int want = e->kind == MC_FM ? 0 : 1;
+	if (e->zone != MC_VFO) {
+		const chan_t *c = e->zone < zone_count() && e->idx < zone_len(e->zone) ? zone_chan(e->zone, e->idx) : 0;
+		if (!c || c->rx != e->hz || c->tx != e->tx || (c->digital == 1 ? 1 : c->digital ? -1 : 0) != want) {
+			why = "That channel has changed"; return 0;
+		}
+	}
+	b_back(1);
+	int rm = (e->cc >> 5) & 3;
+	int here = base_rx() == e->hz && base_tx() == e->tx && digital_now() == want && rpt_mode == rm &&
+	           (e->zone == MC_VFO ? vfo : (!vfo && zone == e->zone && idx == e->idx));
+	if (here && e->zone == MC_VFO && want == 1 &&
+	    (vfo_cc != (e->cc & 15) || vfo_ts != ((e->cc & 0x10) ? 2 : 1))) here = 0;
+	if (scanning) radio_scan(0);
+	if (!here) {
+		dw_reply_ms = 0; tg_reply_clear();
+		roam_keep = 0; ch_over_tg = 0; rpt_mode = rm;
+		if (e->zone != MC_VFO) {
+			zone = e->zone; idx = e->idx; vfo = 0;
+		} else {
+			vfo = 1; vfo_hz = e->hz; vfo_offset = (int32_t)(e->tx - e->hz);
+			vfo_ssb = 0; vfo_am = 0;
+			vfo_dmr = want;
+			if (want) {
+				vfo_cc = e->cc & 15; vfo_ts = (e->cc & 0x10) ? 2 : 1;
+				vfo_tg = e->kind == MC_GROUP ? e->dst : e->src;
+				vfo_grp = e->kind == MC_GROUP;
+			} else vfo_tone = (uint16_t)e->dst;
+		}
+		tune(); remember();
+	}
+	mc_tx_override = want ? e : 0;
+	int ok = radio_ptt(1);
+	mc_tx_override = 0;
+	return ok;
+}
+
+// ---- 1.8-homestead19e: Fleet Settings Check ----
+static int rfc_contains_farm(const char *s)
+{
+	if (!s) return 0;
+	for (; *s; s++)
+		if ((s[0] == 'f' || s[0] == 'F') && (s[1] == 'a' || s[1] == 'A') &&
+		    (s[2] == 'r' || s[2] == 'R') && (s[3] == 'm' || s[3] == 'M')) return 1;
+	return 0;
+}
+static int rfc_enc(const chan_t *c)
+{
+	int l = chm_enc_lock(c);
+	return l == 2 ? 0 : l == 1 ? crypt_type() != PRIV_OFF : crypt_tx_default();
+}
+static int rfc_id(int z, const chan_t *c, int named)
+{
+	if (!c || !c->rx || c->digital != 1) return -1;
+	char n[17]; memcpy(n, c->name, 16); n[16] = 0;
+	int id = fc_named_id(n);
+	if (id < 4) return id;
+	int f = farm_freq_to_idx(c->rx);
+	if (f >= 0 && !(named & (1 << f))) return f;
+	if (rfc_enc(c) || rfc_contains_farm(n) || rfc_contains_farm(zone_name(z))) return id;
+	return -1;
+}
+// Walk unique checked channels. want_id >= 0 looks up that id; otherwise want_index >= 0 gets that position.
+static int rfc_walk(int want_id, int want_index, fc_chan_t *out)
+{
+	int named = 0, nz = zone_count(), count = 0;
+	uint8_t seen[32]; memset(seen, 0, sizeof seen);
+	for (int z = 0; z < nz; z++) {
+		if (z == 2) continue;	// repeater list
+		int n = zone_len(z);
+		for (int i = 0; i < n; i++) {
+			const chan_t *c = zone_chan(z, i);
+			if (!c || !c->rx || c->digital != 1) continue;
+			char nm[17]; memcpy(nm, c->name, 16); nm[16] = 0;
+			int id = fc_named_id(nm);
+			if (id < 4) named |= 1 << id;
+		}
+	}
+	for (int z = 0; z < nz; z++) {
+		if (z == 2) continue;
+		int n = zone_len(z);
+		for (int i = 0; i < n; i++) {
+			const chan_t *c = zone_chan(z, i);
+			int id = rfc_id(z, c, named);
+			if (id < 0 || (seen[id >> 3] & (1u << (id & 7)))) continue;
+			seen[id >> 3] |= (uint8_t)(1u << (id & 7));
+			if ((want_id >= 0 && id == want_id) || (want_id < 0 && want_index >= 0 && count == want_index)) {
+				memset(out, 0, sizeof *out);
+				out->rx = c->rx; out->tx = c->tx; out->cc = c->cc; out->ts = c->ts;
+				out->enc = (uint8_t)rfc_enc(c); out->id = (uint8_t)id;
+				memcpy(out->name, c->name, 16); out->name[16] = 0;
+				if (!vfo && zone == z && idx == i) {
+					out->cc = (uint8_t)ch_cc(); out->ts = (uint8_t)ch_ts();
+					out->enc = (uint8_t)(crypt_tx_on() != 0);
+				}
+				if (out->enc) crypt_active_fp(out->fp);
+				return 1;
+			}
+			count++;
+		}
+	}
+	if (want_id < 0 && want_index < 0) return count;
+	return 0;
+}
+int radio_fc_count(void) { return rfc_walk(-1, -1, 0); }
+int radio_fc_get(int i, fc_chan_t *out) { return i >= 0 && rfc_walk(-1, i, out); }
+int radio_fc_find(uint8_t id, fc_chan_t *out) { return rfc_walk(id, -1, out); }
+int radio_fc_sending_ok(void)
+{
+	if (digital_now() != 1 || hot_on || t3_on || farm_emcon_is_on()) return 0;
+	if (farm_freq_to_idx(base_rx()) >= 0 || crypt_tx_on()) return 1;
+	if (!vfo) {
+		const chan_t *c = zone_chan(zone, idx);
+		return rfc_id(zone, c, 0) >= 0;
+	}
+	return 0;
 }
