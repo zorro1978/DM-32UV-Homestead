@@ -123,6 +123,8 @@ The Homestead settings live in their own flash sector. `sizeof(saved_t)` is unch
 
 ## How to install it (the easy way)
 
+**The easiest way is to use the one-click browser installer on our website: [open the installer](https://zorro1978.github.io/DM-32UV-Homestead/#install).**
+
 Takes about 10 minutes. You can't break the radio doing this. The part that lets you reinstall is never touched, so if anything goes wrong you just start over.
 
 **What you need**
