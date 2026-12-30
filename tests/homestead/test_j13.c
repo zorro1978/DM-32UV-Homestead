@@ -219,7 +219,7 @@ int main(void)
 	// ---- TEST 3: GPS Geofence (Arrive/Leave/Hysteresis/Follow Me/Multi-radio) ----
 	{
 		farm_gf_reset_states();
-		// Center = Home WP (40.46720, -87.66860), radius = 0.5 mi (805 m), hyst = ~67 m
+		// Center = Home WP (40.00000, -87.33720), radius = 0.5 mi (805 m), hyst = ~67 m
 		// First fix outside (1.5 mi N: +0.0217 deg lat) -> initializes outside, no event
 		CHK(farm_gf_update(1000002u, 4002170, -8733720, 0, 0, 0) == 0, "GF first fix outside initializes silently");
 		// Near boundary (780m N: +0.00701 deg) -> inside hysteresis band (> 805-67=738m), must NOT flap!
@@ -321,7 +321,7 @@ int main(void)
 	// ---- TEST 7: Offline GPS Daylight (the test origin IL, Dec 28 2026, CST = UTC-6) ----
 	{
 		farm_daylight_t dl;
-		// 40.46720 N, -87.66860 W, 2026-12-28 22:00 UTC = 16:00 CST
+		// 40.00000 N, -87.33720 W, 2026-12-28 22:00 UTC = 16:00 CST
 		int ok = farm_daylight_calc(2026, 12, 28, 22, 0, -360, 4000000, -8733720, &dl);
 		CHK(ok == 1 && dl.valid == 1, "Daylight calc succeeded for the test origin IL");
 		// the test origin IL Dec 28: Sunrise ~07:10-07:20 CST, Sunset ~16:25-16:40 CST, Last Light ~16:55-17:10 CST
