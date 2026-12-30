@@ -25,7 +25,6 @@ Current version: **`1.8-homestead4`** · [![Ko-fi](https://img.shields.io/badge/
 
 ![Mesh networking on a stock DM-32UV — no add-on hardware](docs/img/homestead4/mesh-hero.png)
 
-[Watch the message hop (simulator diagram)](docs/video/homestead4-mesh-hop.mp4)
 
 The picture is a diagram of one relay hop. The radio screens in it are from the desktop firmware simulator running 1.8-homestead4, with demo radio IDs.
 
