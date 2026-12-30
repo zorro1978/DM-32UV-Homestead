@@ -12,6 +12,9 @@ Current version: **`1.8-homestead4`** · [![Ko-fi](https://img.shields.io/badge/
 
 ![Homestead feature screens](screenshots/field-ui-features.png)
 
+> [!CAUTION]
+> **Known exploits in Baofeng's stock DM-32UV firmware:** [read the warning](#warning-known-exploits-in-baofengs-stock-dm-32uv-firmware).
+
 ## v4 updates (1.8-homestead4)
 
 > ### Mesh networking on a stock DM-32UV — no add-on hardware
@@ -174,6 +177,14 @@ make test                                 # upstream WaveX tests on the PC
 ```
 
 Homestead host tests are in [tests/homestead](tests/homestead); the build commands are in [tests/homestead/BUILD.md](tests/homestead/BUILD.md).
+
+## Warning: known exploits in Baofeng's stock DM-32UV firmware
+
+**1. Remote takeover over the air.** Security researchers published in December 2026 that the stock firmware puts received DMR data messages back together in a fixed-size buffer without checking their length. A specially crafted DMR data transmission can overflow it and run the attacker's own code on the radio. The radio only has to be on and listening on that channel: no cable, and the owner does not press anything. A separate route uses a malformed APRS position packet. Demonstrated effects include taking over the screen, keying the transmitter, a covert hot mic that transmits the radio's live microphone, and rewriting part of flash so a change survives power-off. The vulnerable code was found in every stock image checked, including `L01.048`, `049` and `NRFB.050`; working exploits have been shown on `032` and `049`. There is no CVE, no response from Baofeng and no patch. Details: [independent verification write-up](https://github.com/RegulusArms/BaoFengMemoryCorruption/blob/main/WHITEPAPER-verification.md).
+
+**2. Encryption that repeats itself.** Older stock firmware sent the same IV on every AES-256 transmission, so the same keystream was reused and roughly 30 recorded calls were enough to recover it and listen without the key. It was shown fixed on the Taiwan `049` build; other stock versions, including `L01.048`, have not been tested on the air, and Baofeng has never acknowledged the bug. Details: [RadioReference thread](https://forums.radioreference.com/threads/dm-32uv-aes-256-constant-iv-bug-verified-fixed-in-firmware-049-on-air-test-36-captures.500405/).
+
+**What this means for Homestead.** Homestead replaces Baofeng's DMR and APRS code completely and only takes the digital voice codec from Baofeng's file, so the stock reassembly bug above is not in Homestead. Homestead sends a new random IV on every encrypted call.
 
 ## License and attribution
 
