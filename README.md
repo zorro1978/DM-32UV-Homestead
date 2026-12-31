@@ -7,7 +7,16 @@
 > [!CAUTION]
 > **Known exploits in Baofeng's stock DM-32UV firmware:** [read the warning](#warning-known-exploits-in-baofengs-stock-dm-32uv-firmware).
 
-**DM-32UV Homestead Firmware** is an independent fork of **WaveX 1.8** for the Baofeng DM-32UV handheld. It adds a field and farm suite on top of everything WaveX already does: DMR, P25, NXDN, YSF, M17, D-STAR, APRS, GPS and the rest.
+**DM-32UV Homestead Firmware** is an independent fork of **WaveX 1.8** for the Baofeng DM-32UV handheld. It keeps everything WaveX does (DMR, P25, NXDN, YSF, M17, D-STAR, APRS, GPS and the rest) and turns a group of DM-32UVs into an off-grid fleet built for a farm, ranch or field team.
+
+- **Mesh with no extra hardware.** The radios relay encrypted farm messages for each other, up to 4 hops, and one radio can relay voice. A parked radio or a base radio can act as a relay, with a VHF/UHF bridge.
+- **Base station.** A Base Relay screen plus a Fleet Command Center that shows every radio's battery, distance and when it was last heard, along with a NOAA weather alert watch.
+- **Find and track your people.** Find Radio beacons, Live Homing, Status Ping, Rally Recall, Speed Watch, GPS Check and a 3-bearing direction-finding fix.
+- **Fleet security.** AES-256 key rotation and over-the-air rekey, lost-radio stun and wipe, Fleet Go Dark and EMCON, duress alerts, and Fleet Move with GPS-timed channel rotation.
+- **Safety and reliability.** Distress alerts, range HOT/COLD with a firing-fan alarm, an RF jam watch with one-tap channel hop, a stuck-PTT detector, a missed-call list with voice replay, and fixes for GPS, audio and the newer FD6818B radios.
+- **Hardened.** Automatic replies are rate-limited, only your own fleet can trigger Find, Status or mesh, and known upstream crash bugs are patched.
+
+Install it in your browser with one click, no software to download.
 
 > **Built on WaveX.** This project is derived from [uv32-wavex/wavex-dm32](https://github.com/uv32-wavex/wavex-dm32) version 1.8, by the WaveX authors and contributors. It is licensed under the **GNU GPL-3.0**, the same license as upstream. The upstream README is kept as [docs/README-wavex-upstream.md](docs/README-wavex-upstream.md), and the upstream guide is in [docs/GUIDE.md](docs/GUIDE.md). Homestead is **not** an official WaveX release and is not supported by the WaveX project.
 

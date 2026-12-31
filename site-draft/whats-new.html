@@ -1,0 +1,726 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Draft Preview: What&rsquo;s New — DM-32UV-Homestead Firmware (1.8-homestead3)</title>
+<style>
+/* DM-32UV-Homestead Firmware site. Plain CSS, mobile first. */
+:root {
+  --bg: #f6f7f5;
+  --card: #ffffff;
+  --ink: #1d2421;
+  --muted: #4d5852;
+  --line: #d9ded9;
+  --green: #1f6b45;
+  --green-dark: #164f33;
+  --amber: #b8650b;
+  --amber-bg: #fff6e8;
+  --hero: #14201a;
+  --radius: 12px;
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; scroll-padding-top: 64px; }
+body {
+  margin: 0;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  font-size: 17px;
+  line-height: 1.6;
+  color: var(--ink);
+  background: var(--bg);
+}
+a { color: var(--green-dark); }
+a:focus-visible, .btn:focus-visible { outline: 3px solid #f0a43a; outline-offset: 2px; }
+code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.92em; background: #eef1ee; padding: 0.1em 0.35em; border-radius: 4px; overflow-wrap: anywhere; }
+img { max-width: 100%; height: auto; display: block; }
+
+/* Top bar */
+.topbar { position: sticky; top: 0; z-index: 10; background: var(--hero); color: #fff; border-bottom: 1px solid #24352c; }
+.topbar-inner { max-width: 1080px; margin: 0 auto; padding: 10px 16px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; }
+.brand { color: #fff; text-decoration: none; font-weight: 700; font-size: 1rem; }
+.topbar nav { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-left: auto; }
+.topbar nav a { color: #d6e3da; text-decoration: none; font-size: 0.95rem; padding: 4px 0; }
+.topbar nav a:hover { color: #fff; text-decoration: underline; }
+
+/* Hero */
+.hero { background: var(--hero); color: #eef3ef; }
+.hero-inner { max-width: 1080px; margin: 0 auto; padding: 36px 16px 40px; }
+.eyebrow { margin: 0 0 8px; color: #9fd3b4; font-weight: 600; letter-spacing: 0.02em; }
+.hero h1 { margin: 0 0 14px; font-size: 2rem; line-height: 1.15; color: #fff; }
+.pitch { margin: 0 0 12px; font-size: 1.15rem; max-width: 46em; }
+.hero .credit { margin: 0 0 22px; color: #c3d1c8; max-width: 46em; }
+.hero .credit a { color: #bfe6cd; }
+.buttons { display: flex; flex-direction: column; gap: 10px; }
+.btn { display: inline-block; text-align: center; padding: 13px 20px; border-radius: 10px; font-weight: 700; text-decoration: none; border: 2px solid transparent; }
+.btn-primary { background: #2f9a62; color: #fff; }
+.btn-primary:hover { background: #37ad6f; }
+.btn-secondary { background: #fff; color: var(--hero); }
+.btn-ghost { background: transparent; color: #fff; border-color: #6f8a7a; }
+.browser-note { margin: 16px 0 0; font-size: 0.95rem; color: #c3d1c8; max-width: 46em; }
+
+/* Sections */
+main { max-width: 1080px; margin: 0 auto; padding: 0 16px; }
+section { padding: 36px 0 8px; }
+h2 { font-size: 1.6rem; line-height: 1.25; margin: 0 0 14px; }
+h3 { font-size: 1.2rem; margin: 26px 0 10px; }
+p, li { max-width: 48em; }
+.lead { font-size: 1.05rem; }
+
+figure { margin: 18px 0; background: #0d0f0e; border-radius: var(--radius); padding: 8px; }
+figure img { border-radius: 6px; }
+figcaption { color: #c9d1cc; font-size: 0.9rem; padding: 8px 4px 2px; }
+.scroll-hint { display: none; }
+
+/* Feature cards */
+.features { list-style: none; padding: 0; margin: 18px 0; display: grid; gap: 12px; }
+.features li { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px; max-width: none; }
+.features h3 { margin: 0 0 6px; font-size: 1.08rem; color: var(--green-dark); }
+.features p { margin: 0; }
+.carried { color: var(--muted); }
+
+/* Needs list */
+.needs { list-style: none; padding: 0; margin: 12px 0; display: grid; gap: 10px; }
+.needs li { background: var(--card); border: 1px solid var(--line); border-left: 5px solid var(--green); border-radius: 8px; padding: 10px 14px; }
+
+/* Steps */
+.steps { list-style: none; counter-reset: step; padding: 0; margin: 16px 0; display: grid; gap: 14px; }
+.steps > li { counter-increment: step; position: relative; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px 14px 60px; max-width: none; }
+.steps > li::before { content: counter(step); position: absolute; left: 14px; top: 14px; width: 34px; height: 34px; border-radius: 50%; background: var(--green); color: #fff; font-weight: 700; display: flex; align-items: center; justify-content: center; }
+.steps h3 { margin: 2px 0 8px; font-size: 1.1rem; }
+.steps p { margin: 0 0 8px; }
+.steps ol { margin: 0; padding-left: 1.3em; }
+.steps ol li { margin: 4px 0; }
+.hosted { background: #eaf4ee; border: 1px solid #bcdcc8; border-radius: var(--radius); padding: 12px 16px; margin: 16px 0; }
+.hosted p { margin: 0; }
+
+/* Notes */
+.note { background: var(--amber-bg); border-left: 5px solid var(--amber); border-radius: 8px; padding: 10px 14px; margin: 14px 0; }
+.trouble { list-style: none; padding: 0; margin: 12px 0; display: grid; gap: 10px; }
+.trouble li { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; }
+
+/* FAQ */
+.faq details { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; margin: 8px 0; }
+.faq summary { font-weight: 700; cursor: pointer; }
+.faq details p { margin: 8px 0 2px; }
+
+/* Support */
+.support { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px; margin-top: 10px; }
+.btn-kofi { background: #d94f4c; color: #fff; }
+
+footer { margin-top: 40px; background: var(--hero); color: #c3d1c8; }
+.footer-inner { max-width: 1080px; margin: 0 auto; padding: 22px 16px; font-size: 0.95rem; }
+footer a { color: #bfe6cd; }
+.footer-inner p { margin: 4px 0; }
+
+@media (min-width: 640px) {
+  .buttons { flex-direction: row; flex-wrap: wrap; }
+  .hero h1 { font-size: 2.8rem; }
+  .features { grid-template-columns: repeat(2, 1fr); }
+  .needs { grid-template-columns: repeat(2, 1fr); }
+}
+@media (min-width: 1000px) {
+  .features { grid-template-columns: repeat(3, 1fr); }
+  .hero-inner { padding: 56px 16px 60px; }
+}
+@media (max-width: 639px) {
+  .scroll-hint { display: block; }
+  figure { overflow-x: auto; }
+  figure img { min-width: 760px; max-width: none; }
+}
+
+/* Feature screens: strip on wide screens, 2-column panels on phones */
+.panels { display: none; }
+@media (max-width: 639px) {
+  figure.strip { display: none; }
+  .panels { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin: 18px 0; background: #0d0f0e; border-radius: var(--radius); padding: 8px; }
+  .panels img { width: 100%; border-radius: 6px; }
+}
+
+
+/* Draft preview additions (matching docs/style.css palette and rhythm) */
+.draft-banner {
+  background: #fff6e8;
+  border-bottom: 2px solid var(--amber);
+  color: #5c3204;
+  font-size: 0.95rem;
+  padding: 10px 16px;
+  text-align: center;
+  font-weight: 600;
+}
+.sim-note {
+  background: #eef4f0;
+  border-left: 5px solid var(--green);
+  border-radius: 8px;
+  padding: 10px 14px;
+  margin: 14px 0 22px;
+  font-size: 0.95rem;
+  color: var(--muted);
+}
+.video-grid {
+  display: grid;
+  gap: 16px;
+  margin: 18px 0 28px;
+}
+.video-card {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+.video-card video {
+  width: 100%;
+  background: #161a20;
+  display: block;
+  max-height: 420px;
+  object-fit: contain;
+}
+.video-card .card-body {
+  padding: 14px 16px;
+}
+.video-card h3 {
+  margin: 0 0 6px;
+  font-size: 1.08rem;
+  color: var(--green-dark);
+}
+.video-card p {
+  margin: 0 0 6px;
+  font-size: 0.96rem;
+}
+.video-card .how {
+  font-size: 0.88rem;
+  color: var(--muted);
+  margin: 6px 0 0;
+}
+.gallery-grid {
+  display: grid;
+  gap: 14px;
+  margin: 18px 0 28px;
+}
+.shot-card {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+.shot-card .shot-wrap {
+  background: #161a20;
+  padding: 10px;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+}
+.shot-card img {
+  max-height: 300px;
+  width: auto;
+  border-radius: 6px;
+  image-rendering: pixelated;
+}
+.shot-card .card-body {
+  padding: 12px 14px;
+}
+.shot-card h3 {
+  margin: 0 0 5px;
+  font-size: 1.02rem;
+  color: var(--green-dark);
+}
+.shot-card p {
+  margin: 0;
+  font-size: 0.93rem;
+}
+.shot-card .how {
+  font-size: 0.84rem;
+  color: var(--muted);
+  margin-top: 6px;
+}
+.shot-card.wide {
+  grid-column: span 1;
+}
+.teaser {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-left: 5px solid var(--green);
+  border-radius: var(--radius);
+  padding: 16px 18px;
+  margin: 22px 0;
+}
+.teaser h2 {
+  margin: 0 0 8px;
+  font-size: 1.35rem;
+}
+.teaser p {
+  margin: 0;
+}
+@media (min-width: 640px) {
+  .video-grid { grid-template-columns: repeat(2, 1fr); }
+  .gallery-grid { grid-template-columns: repeat(2, 1fr); }
+  .shot-card.wide { grid-column: span 2; }
+}
+@media (min-width: 1000px) {
+  .gallery-grid { grid-template-columns: repeat(3, 1fr); }
+}
+</style>
+</head>
+<body>
+
+<div class="draft-banner">
+  DRAFT PREVIEW ONLY — Not published. Pending approval before updating <code>docs/index.html</code>.
+</div>
+
+<header class="topbar">
+  <div class="topbar-inner">
+    <a class="brand" href="#top">DM-32UV-Homestead Firmware</a>
+    <nav aria-label="Sections">
+      <a href="#whats-new">What&rsquo;s New</a>
+      <a href="#videos">Videos</a>
+      <a href="#all-features">All Features</a>
+      <a href="#uv32-coming-soon">UV-32</a>
+    </nav>
+  </div>
+</header>
+
+<div class="hero" id="top">
+  <div class="hero-inner">
+    <p class="eyebrow">Draft Preview &middot; DM-32UV-Homestead Firmware &middot; Version 1.8-homestead3</p>
+    <h1>What&rsquo;s New in 1.8-homestead3</h1>
+    <p class="pitch">Eight new field and farm tools added to <strong>Menu &rarr; Farm Tools</strong>, plus faster menu access and flicker-free live screens. Built on <a href="https://github.com/uv32-wavex/wavex-dm32" style="color:#bfe6cd;">WaveX 1.8</a> by the WaveX authors and contributors. Homestead is not an official WaveX release.</p>
+  </div>
+</div>
+
+<main>
+
+<section id="whats-new">
+  <h2>What&rsquo;s new in 1.8-homestead3</h2>
+  <p class="lead">Eight new tools have been added to <strong>Menu &rarr; Farm Tools</strong>. <strong>Farm Tools</strong> now sits right under <strong>Zone</strong> in the main menu, <strong>Back</strong> returns to the Farm Tools list, and live screens no longer flicker.</p>
+
+  <div class="sim-note">
+    <strong>Note on media:</strong> Every screenshot and video on this page is a recording from the desktop firmware simulator running <code>1.8-homestead3</code>, not on-air camera footage.
+  </div>
+
+  <figure>
+    <img src="img/whats-new-grid.png" width="1020" height="724" alt="Simulator screenshots of the eight new 1.8-homestead3 Farm Tools features">
+    <figcaption>Simulator recording: the eight new 1.8-homestead3 Farm Tools screens (Fleet Move, RFI Watch, Speed Watch, Range HOT/COLD, EMCON, Ch Rotation, 3-Bearing DF Fix, and Duress Alert).</figcaption>
+  </figure>
+
+  <ul class="features">
+    <li>
+      <h3>Fleet Move</h3>
+      <p>Sends an encrypted move command on your current DMR channel so every radio that hears it switches to your backup channel together (for example, VHF1 to UHF1). The sender waits 5 seconds, shows which radios acknowledged, and then switches itself.</p>
+      <p class="how"><strong>Open:</strong> Menu &rarr; Farm Tools &rarr; Fleet Move (or assign to a side key).</p>
+    </li>
+    <li>
+      <h3>RFI / Jam Watch with one-tap hop</h3>
+      <p>Samples the idle noise floor on your DMR channel and raises an <code>RF JAM / RFI!</code> alert if strong interference sits on the channel for 8 seconds with no valid DMR sync&mdash;handy when grain dryers, VFDs, or fence chargers swamp a channel. Press <strong>#</strong> to hop to the next channel in your band cycle.</p>
+      <p class="how"><strong>Open:</strong> Menu &rarr; Farm Tools &rarr; RFI Watch (OK toggles, Up/Down adjusts threshold, # hops).</p>
+    </li>
+    <li>
+      <h3>Speed Watch and session max log</h3>
+      <p>Watches your GPS speed against a limit you pick (10 to 45 mph). If a radio stays over the limit for 10 seconds, it beeps locally, logs the session top speed with time and grid square, and sends one short alert to the designated parent radio.</p>
+      <p class="how"><strong>Open:</strong> Menu &rarr; Farm Tools &rarr; Speed Watch.</p>
+    </li>
+    <li>
+      <h3>Range HOT / COLD with firing-fan alarm</h3>
+      <p>Marks a shooting range <strong>HOT</strong> across the fleet with a red banner and tracks which radios have pressed <strong>OK</strong> to acknowledge. Set the firing direction, distance (0.25 to 2.0 mi), and fan width (&plusmn;15&deg;, &plusmn;30&deg;, or &plusmn;45&deg;); any team radio whose GPS enters that fan triggers an <code>IN FIRING FAN!</code> alarm on both radios until you call <strong>COLD</strong>.</p>
+      <p class="how"><strong>Open:</strong> Menu &rarr; Farm Tools &rarr; Range HOT/COLD (or assign to a side key).</p>
+    </li>
+    <li>
+      <h3>EMCON (Go Dark)</h3>
+      <p>Turns off everything the radio would transmit or light up on its own&mdash;auto-replies, ACKs, GPS pings, beacons, echo, roger beeps, LEDs, and tones&mdash;so the radio only listens until you turn it back off. Manual PTT and Distress still work, and the setting resets on reboot.</p>
+      <p class="how"><strong>Open:</strong> Menu &rarr; Farm Tools &rarr; EMCON (Go Dark) (or assign to a side key).</p>
+    </li>
+    <li>
+      <h3>GPS-time synced channel rotation</h3>
+      <p>Steps all team radios through your four farm channels together on a shared schedule (every 5, 10, 15, or 30 minutes) calculated from GPS UTC time and your AES-256 key, with no move command transmitted over the air. It waits if a call is in progress, and Fleet Move or a Jam Hop turns rotation off automatically.</p>
+      <p class="how"><strong>Open:</strong> Menu &rarr; Farm Tools &rarr; Ch Rotation.</p>
+    </li>
+    <li>
+      <h3>Duress code (covert distress)</h3>
+      <p>Sends a silent, encrypted distress alert with GPS without showing an alarm on the sender&rsquo;s screen. Trigger it by holding <strong>1</strong> on the Status Ping screen (which looks like a normal <strong>COPY</strong>) or by entering a separate 4-digit Duress PIN on the lock screen; the rest of the fleet gets a red <code>DURESS</code> banner marked <code>COVERT - DO NOT ACK</code>.</p>
+      <p class="how"><strong>Open:</strong> Menu &rarr; Farm Tools &rarr; Duress PIN, or hold <strong>1</strong> in Status Ping.</p>
+    </li>
+    <li>
+      <h3>3-bearing DF Fix</h3>
+      <p>Tracks down a signal on your channel by combining two or three compass bearings from different GPS spots. Type a bearing or use your walking GPS heading, toggle <strong>*</strong> for body-shield null mode (+180&deg;), and the radio solves the likely transmitter distance, bearing, and accuracy in metres&mdash;press <strong>#</strong> to save the fix as a waypoint.</p>
+      <p class="how"><strong>Open:</strong> Menu &rarr; Farm Tools &rarr; DF Fix (3-Brg).</p>
+    </li>
+  </ul>
+</section>
+
+<section id="videos">
+  <h2>Simulator videos: features in action</h2>
+  <p class="lead">Short clips recorded directly from the desktop firmware simulator (<code>1.8-homestead3</code>). Two-radio features show Radio 1 and Radio 2 side by side.</p>
+
+  <div class="video-grid">
+    <div class="video-card">
+      <video controls playsinline preload="metadata" poster="img/fleet-move.png">
+        <source src="video/fleet-move.mp4" type="video/mp4">
+      </video>
+      <div class="card-body">
+        <h3>Fleet Move (two-radio simulator recording)</h3>
+        <p>Radio 1 picks UHF1 and sends an encrypted move command while Radio 2 receives the move notice, acknowledges, and switches.</p>
+      </div>
+    </div>
+
+    <div class="video-card">
+      <video controls playsinline preload="metadata" poster="img/range-hot-cold.png">
+        <source src="video/range-hot-cold.mp4" type="video/mp4">
+      </video>
+      <div class="card-body">
+        <h3>Range HOT/COLD &amp; Firing-Fan Alarm (two-radio simulator recording)</h3>
+        <p>Radio 1 sets a firing fan and calls Range HOT; Radio 2 acknowledges, enters the fan to trigger <code>IN FIRING FAN!</code>, and clears when Radio 1 calls COLD.</p>
+      </div>
+    </div>
+
+    <div class="video-card">
+      <video controls playsinline preload="metadata" poster="img/duress-code.png">
+        <source src="video/duress-code.mp4" type="video/mp4">
+      </video>
+      <div class="card-body">
+        <h3>Duress Code — Covert Distress (two-radio simulator recording)</h3>
+        <p>Radio 1 holds <strong>1</strong> on Status Ping so its screen looks like a normal COPY while Radio 2 receives the red covert DURESS alert.</p>
+      </div>
+    </div>
+
+    <div class="video-card">
+      <video controls playsinline preload="metadata" poster="img/rfi-watch.png">
+        <source src="video/rfi-jam-hop.mp4" type="video/mp4">
+      </video>
+      <div class="card-body">
+        <h3>RFI / Jam Watch &amp; 1-Tap Hop (simulator recording)</h3>
+        <p>Noise floor climbs above threshold for 8 seconds to trigger <code>RF JAM / RFI!</code>, then pressing <strong>#</strong> hops to a clear band.</p>
+      </div>
+    </div>
+
+    <div class="video-card">
+      <video controls playsinline preload="metadata" poster="img/speed-watch.png">
+        <source src="video/speed-watch.mp4" type="video/mp4">
+      </video>
+      <div class="card-body">
+        <h3>Speed Watch &amp; Session Max Log (simulator recording)</h3>
+        <p>GPS speed rises past the 25 mph limit, logging the session peak speed and queuing a parent radio alert.</p>
+      </div>
+    </div>
+
+    <div class="video-card">
+      <video controls playsinline preload="metadata" poster="img/emcon-dark.png">
+        <source src="video/emcon-dark.mp4" type="video/mp4">
+      </video>
+      <div class="card-body">
+        <h3>EMCON — Go Dark (simulator recording)</h3>
+        <p>Toggles receive-only silent mode on and off from Farm Tools, suppressing all automatic transmissions, beeps, and LEDs.</p>
+      </div>
+    </div>
+
+    <div class="video-card">
+      <video controls playsinline preload="metadata" poster="img/ch-rotation.png">
+        <source src="video/ch-rotation.mp4" type="video/mp4">
+      </video>
+      <div class="card-body">
+        <h3>GPS-Time Synced Channel Rotation (simulator recording)</h3>
+        <p>Sets a 5-minute rotation period and counts down to the next GPS-UTC synced channel hop.</p>
+      </div>
+    </div>
+
+    <div class="video-card">
+      <video controls playsinline preload="metadata" poster="img/df-fix.png">
+        <source src="video/df-fix.mp4" type="video/mp4">
+      </video>
+      <div class="card-body">
+        <h3>3-Bearing DF Fix (simulator recording)</h3>
+        <p>Records three bearings from different GPS spots and solves the transmitter distance, bearing, and RMS accuracy.</p>
+      </div>
+    </div>
+
+    <div class="video-card">
+      <video controls playsinline preload="metadata" poster="img/live-homing.png">
+        <source src="video/live-homing.mp4" type="video/mp4">
+      </video>
+      <div class="card-body">
+        <h3>Live Homing (simulator recording)</h3>
+        <p>Tracks a moving team radio with a live direction arrow, distance, speed, and heading as it closes in.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="all-features">
+  <h2>Every Homestead feature added on top of WaveX 1.8</h2>
+  <p class="lead">A complete visual walkthrough of everything DM-32UV-Homestead adds over upstream WaveX 1.8. All screenshots are simulator recordings from <code>1.8-homestead3</code>.</p>
+
+  <h3>Main Menu &amp; Home Screen Additions</h3>
+  <div class="gallery-grid">
+    <div class="shot-card">
+      <div class="shot-wrap"><img src="img/main-menu-farm-tools.png" alt="Main Menu showing Farm Tools directly under Zone"></div>
+      <div class="card-body">
+        <h3>Farm Tools Under Zone</h3>
+        <p>Farm Tools sits right below Zone in the main menu for quick access, and Back returns to the Farm Tools list.</p>
+      </div>
+    </div>
+    <div class="shot-card">
+      <div class="shot-wrap"><img src="img/home-last-talker-power.png" alt="Home screen showing Last Talker, Honest TX Power, and Auto-Power"></div>
+      <div class="card-body">
+        <h3>Last Talker, Honest TX Power &amp; Auto-Power</h3>
+        <p>Keeps the last caller&rsquo;s name, age, and GPS distance/bearing on Home, displays the true TX power (L/M/H), and flags Link-Margin Auto-Power.</p>
+      </div>
+    </div>
+    <div class="shot-card">
+      <div class="shot-wrap"><img src="img/home-emerg-rx.png" alt="Home screen showing received DMR Emergency call banner"></div>
+      <div class="card-body">
+        <h3>Emergency RX Alarm</h3>
+        <p>Incoming DMR calls carrying the emergency bit take over the caller row in red and sound a distinct alarm until acknowledged.</p>
+      </div>
+    </div>
+    <div class="shot-card">
+      <div class="shot-wrap"><img src="img/farm-tools-menu.png" alt="Farm Tools menu page 1"></div>
+      <div class="card-body">
+        <h3>Farm Tools Menu (1&ndash;6 of 25)</h3>
+        <p>Live status badges on the right show replay length, battery health, Fleet Guard alerts, RFI status, and active trackers.</p>
+      </div>
+    </div>
+    <div class="shot-card">
+      <div class="shot-wrap"><img src="img/farm-tools-menu-new.png" alt="Farm Tools menu scrolled to new 1.8-homestead3 tools"></div>
+      <div class="card-body">
+        <h3>Farm Tools Menu (New Tools)</h3>
+        <p>Scroll down to reach Fleet Move, Speed Watch, Range HOT/COLD, EMCON, Ch Rotation, DF Fix, and Duress PIN.</p>
+      </div>
+    </div>
+  </div>
+
+  <h3>New in 1.8-homestead3 (8 Tools)</h3>
+  <div class="gallery-grid">
+    <div class="shot-card wide">
+      <div class="shot-wrap"><img src="img/fleet-move.png" alt="Fleet Move two-radio simulator screenshot"></div>
+      <div class="card-body">
+        <h3>Fleet Move (Radio 1 &amp; Radio 2)</h3>
+        <p>Encrypted channel switch across the fleet with live ACK tracking and a 5-second countdown before the sender moves.</p>
+        <p class="how">Menu &rarr; Farm Tools &rarr; Fleet Move</p>
+      </div>
+    </div>
+    <div class="shot-card">
+      <div class="shot-wrap"><img src="img/rfi-watch.png" alt="RFI Watch alert screenshot"></div>
+      <div class="card-body">
+        <h3>RFI / Jam Watch</h3>
+        <p>Flags sustained interference with no valid DMR sync and offers a one-tap <strong>#</strong> cross-band hop.</p>
+        <p class="how">Menu &rarr; Farm Tools &rarr; RFI Watch</p>
+      </div>
+    </div>
+    <div class="shot-card">
+      <div class="shot-wrap"><img src="img/speed-watch.png" alt="Speed Watch screenshot"></div>
+      <div class="card-body">
+        <h3>Speed Watch &amp; Log</h3>
+        <p>Monitors GPS speed against your set limit, logs session max with time and grid, and alerts the parent radio.</p>
+        <p class="how">Menu &rarr; Farm Tools &rarr; Speed Watch</p>
+      </div>
+    </div>
+    <div class="shot-card wide">
+      <div class="shot-wrap"><img src="img/range-hot-cold.png" alt="Range HOT/COLD two-radio simulator screenshot"></div>
+      <div class="card-body">
+        <h3>Range HOT / COLD &amp; Firing-Fan Alarm (Radio 1 &amp; Radio 2)</h3>
+        <p>Broadcasts Range HOT with ACK tracking and alerts both radios if anyone walks into the GPS firing fan.</p>
+        <p class="how">Menu &rarr; Farm Tools &rarr; Range HOT/COLD</p>
+      </div>
+    </div>
+    <div class="shot-card">
+      <div class="shot-wrap"><img src="img/emcon-dark.png" alt="EMCON Go Dark screenshot"></div>
+      <div class="card-body">
+        <h3>EMCON (Go Dark)</h3>
+        <p>Receive-only silent mode that turns off all automatic transmissions, ACKs, beacons, LEDs, and tones until turned off.</p>
+        <p class="how">Menu &rarr; Farm Tools &rarr; EMCON (Go Dark)</p>
+      </div>
+    </div>
+    <div class="shot-card">
+      <div class="shot-wrap"><img src="img/ch-rotation.png" alt="GPS-Time Channel Rotation screenshot"></div>
+      <div class="card-body">
+        <h3>Ch Rotation</h3>
+        <p>Synced channel schedule driven by GPS UTC time and your AES-256 key, with automatic deferral during active calls.</p>
+        <p class="how">Menu &rarr; Farm Tools &rarr; Ch Rotation</p>
+      </div>
+    </div>
+    <div class="shot-card">
+      <div class="shot-wrap"><img src="img/df-fix.png" alt="3-Bearing DF Fix screenshot"></div>
+      <div class="card-body">
+        <h3>DF Fix (3-Brg)</h3>
+        <p>Solves transmitter distance, bearing, and RMS accuracy from two or three compass bearings and saves the fix as a waypoint.</p>
+        <p class="how">Menu &rarr; Farm Tools &rarr; DF Fix (3-Brg)</p>
+      </div>
+    </div>
+    <div class="shot-card wide">
+      <div class="shot-wrap"><img src="img/duress-code.png" alt="Duress Code two-radio simulator screenshot"></div>
+      <div class="card-body">
+        <h3>Duress PIN &amp; Covert Alert (Radio 1 &amp; Radio 2)</h3>
+        <p>Separate 4-digit Duress PIN or hidden Status Ping hold sends a silent distress with GPS while keeping the sender&rsquo;s screen normal.</p>
+        <p class="how">Menu &rarr; Farm Tools &rarr; Duress PIN</p>
+      </div>
+    </div>
+  </div>
+
+  <h3>Earlier Homestead Farm Suite Tools (17 Tools + UV-32 Homing)</h3>
+  <div class="gallery-grid">
+    <div class="shot-card">
+      <div class="shot-wrap"><img src="img/voice-replay.png" alt="Voice Replay screenshot"></div>
+      <div class="card-body">
+        <h3>Voice Replay</h3>
+        <p>Replays the last incoming DMR call (up to 8 s of AMBE+2 audio) locally on the speaker with zero RF transmit.</p>
+        <p class="how">Press <strong>0</strong> on idle Home or Menu &rarr; Farm Tools &rarr; Voice Replay</p>
+      </div>
+    </div>
+    <div class="shot-card">
+      <div class="shot-wrap"><img src="img/battery-diag.png" alt="Battery Diag screenshot"></div>
+      <div class="card-body">
+        <h3>Battery Diag</h3>
+        <p>Measures idle vs. TX-load voltage, rates the pack OK / COLD / WEAK, and steps TX power down below 6800 mV to prevent brownouts.</p>
+        <p class="how">Menu &rarr; Farm Tools &rarr; Battery Diag</p>
+      </div>
+    </div>
+    <div class="shot-card">
+      <div class="shot-wrap"><img src="img/fleet-guard.png" alt="Fleet Guard screenshot"></div>
+      <div class="card-body">
+        <h3>Fleet Guard</h3>
+        <p>Allows farm data replies only from AES-256 authenticated Private Call contacts and counts unauthorized or replayed traffic.</p>
+        <p class="how">Menu &rarr; Farm Tools &rarr; Fleet Guard</p>
+      </div>
+    </div>
+    <div class="shot-card">
+      <div class="shot-wrap"><img src="img/live-homing.png" alt="Live Homing DMR screenshot"></div>
+      <div class="card-body">
+        <h3>Live Homing (DMR)</h3>
+        <p>Large direction arrow with distance, speed, heading, and fix age over silent encrypted GPS pings; chimes inside 50 m.</p>
+        <p class="how">Menu &rarr; Farm Tools &rarr; Live Homing (or <strong>6</strong> in Contacts)</p>
+      </div>
+    </div>
+    <div class="shot-card">
+      <div class="shot-wrap"><img src="img/uv32-homing.png" alt="Live Homing targeting UV-32 over FM TEXT"></div>
+      <div class="card-body">
+        <h3>Live Homing (UV-32 FM TEXT)</h3>
+        <p>Same live direction arrow and distance readout targeting a companion UV-32 over analog FM TEXT messages.</p>
+        <p class="how">Menu &rarr; Farm Tools &rarr; Live Homing &rarr; UV-32 (FM TEXT)</p>
+      </div>
+    </div>
+    <div class="shot-card">
+      <div class="shot-wrap"><img src="img/link-check.png" alt="Link Check screenshot"></div>
+      <div class="card-body">
+        <h3>Link Check</h3>
+        <p>One-tap silent AES-256 probe returning local and remote RSSI, motion, and battery % with no audio on the other end.</p>
+        <p class="how">Menu &rarr; Farm Tools &rarr; Link Check (or <strong>5</strong> in Contacts)</p>
+      </div>
+    </div>
+    <div class="shot-card">
+      <div class="shot-wrap"><img src="img/geofence.png" alt="Geofence screenshot"></div>
+      <div class="card-body">
+        <h3>Geofence</h3>
+        <p>Alerts when a tracked radio enters or leaves a 0.25 to 5.0 mi radius around a saved spot, waypoint, or your moving position.</p>
+        <p class="how">Menu &rarr; Farm Tools &rarr; Geofence</p>
+      </div>
+    </div>
+    <div class="shot-card">
+      <div class="shot-wrap"><img src="img/breadcrumbs.png" alt="Breadcrumbs screenshot"></div>
+      <div class="card-body">
+        <h3>Breadcrumbs</h3>
+        <p>Shows the last 5 GPS positions and signal levels for up to 4 radios along with each radio&rsquo;s direction of travel.</p>
+        <p class="how">Menu &rarr; Farm Tools &rarr; Breadcrumbs</p>
+      </div>
+    </div>
+    <div class="shot-card">
+      <div class="shot-wrap"><img src="img/distress.png" alt="Distress Burst screenshot"></div>
+      <div class="card-body">
+        <h3>Distress</h3>
+        <p>Hold OK for 2 seconds to force high power and broadcast an encrypted GPS distress burst every 30 s until acknowledged.</p>
+        <p class="how">Menu &rarr; Farm Tools &rarr; Distress</p>
+      </div>
+    </div>
+    <div class="shot-card">
+      <div class="shot-wrap"><img src="img/waypoints.png" alt="Waypoints and Send Pin screenshot"></div>
+      <div class="card-body">
+        <h3>Waypoints &amp; Send Pin</h3>
+        <p>Save up to 6 GPS spots on the radio, get guidance back to any of them, or send a pin to another radio over encrypted DMR.</p>
+        <p class="how">Menu &rarr; Farm Tools &rarr; Waypoints</p>
+      </div>
+    </div>
+    <div class="shot-card">
+      <div class="shot-wrap"><img src="img/daylight.png" alt="Daylight sunrise sunset screenshot"></div>
+      <div class="card-body">
+        <h3>Daylight</h3>
+        <p>Calculates local sunrise, sunset, and last light (civil twilight) completely offline from GPS position and date.</p>
+        <p class="how">Menu &rarr; Farm Tools &rarr; Daylight</p>
+      </div>
+    </div>
+    <div class="shot-card">
+      <div class="shot-wrap"><img src="img/echo-test.png" alt="Echo Test screenshot"></div>
+      <div class="card-body">
+        <h3>Echo Test</h3>
+        <p>Arm a house or base radio to reply with your received signal level after each voice call for solo coverage checks.</p>
+        <p class="how">Menu &rarr; Farm Tools &rarr; Echo Test</p>
+      </div>
+    </div>
+    <div class="shot-card">
+      <div class="shot-wrap"><img src="img/night-mode.png" alt="Night Mode screenshot"></div>
+      <div class="card-body">
+        <h3>Night Mode</h3>
+        <p>Dims the screen and softens chimes manually or automatically after sunset while keeping distress alarms at full volume.</p>
+        <p class="how">Menu &rarr; Farm Tools &rarr; Night Mode</p>
+      </div>
+    </div>
+    <div class="shot-card">
+      <div class="shot-wrap"><img src="img/activity-log.png" alt="Activity Log screenshot"></div>
+      <div class="card-body">
+        <h3>Activity Log</h3>
+        <p>Newest-first log of up to 8 missed calls, status pings, alerts, and Fleet Guard events with one-key COPY reply.</p>
+        <p class="how">Menu &rarr; Farm Tools &rarr; Activity Log</p>
+      </div>
+    </div>
+    <div class="shot-card">
+      <div class="shot-wrap"><img src="img/checkin-watch.png" alt="Check-In Watch screenshot"></div>
+      <div class="card-body">
+        <h3>Check-In Watch</h3>
+        <p>Watches a chosen radio on a 15, 30, or 60 minute timer; voice calls or GPS replies reset the timer, and a miss raises an alert.</p>
+        <p class="how">Menu &rarr; Farm Tools &rarr; Check-In Watch</p>
+      </div>
+    </div>
+    <div class="shot-card">
+      <div class="shot-wrap"><img src="img/coverage-map.png" alt="Coverage Map screenshot"></div>
+      <div class="card-body">
+        <h3>Coverage Map</h3>
+        <p>Compares VHF and UHF signal strength across 8 compass sectors around your property so you know which band reaches best.</p>
+        <p class="how">Menu &rarr; Farm Tools &rarr; Coverage Map</p>
+      </div>
+    </div>
+    <div class="shot-card">
+      <div class="shot-wrap"><img src="img/find-radio.png" alt="Find Radio screenshot"></div>
+      <div class="card-body">
+        <h3>Find Radio</h3>
+        <p>Starts a 60-second locating beacon on a misplaced radio and tracks it with a live RSSI bar and rising-pitch beeps.</p>
+        <p class="how">Menu &rarr; Farm Tools &rarr; Find Radio</p>
+      </div>
+    </div>
+    <div class="shot-card">
+      <div class="shot-wrap"><img src="img/status-ping.png" alt="Status Ping screenshot"></div>
+      <div class="card-body">
+        <h3>Status Ping</h3>
+        <p>Sends a quick encrypted <strong>1. COPY</strong>, <strong>2. ON MY WAY</strong>, or <strong>3. CALL ME</strong> with GPS position, speed, and heading attached.</p>
+        <p class="how">Menu &rarr; Farm Tools &rarr; Status Ping</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="uv32-coming-soon">
+  <div class="teaser">
+    <h2>Coming soon: UV-32 Homestead</h2>
+    <p>A companion Homestead firmware for the analog Baofeng UV-32 is currently in private field testing. It will be posted here once testing is finished.</p>
+  </div>
+</section>
+
+</main>
+
+<footer>
+  <div class="footer-inner">
+    <p><strong>DM-32UV-Homestead Firmware</strong> &middot; GPL-3.0-or-later &middot; Built on <a href="https://github.com/uv32-wavex/wavex-dm32">WaveX 1.8</a>.</p>
+    <p>Draft preview only (<code>site-draft/whats-new.html</code>). Not published.</p>
+  </div>
+</footer>
+
+</body>
+</html>
