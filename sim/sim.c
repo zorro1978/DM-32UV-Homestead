@@ -5,6 +5,8 @@ void ui_demo_open(int);
 #include "../src/missed.h"
 #include "../src/farm.h"
 #include "../src/fleetcheck.h"
+#include "../src/farm.h"
+#include "../src/ui/farm_view.h"
 #include "../src/ui/route.h"
 #include "../src/fmpre.h"
 #include "../src/pcread.h"
@@ -63,6 +65,16 @@ static void put(color_t c)
 }
 void disp_color(color_t c, uint32_t n) { if (gfx_dry) { gfx_sig_mix(c); gfx_sig_mix(n); return; } c = gfx_out(c); while (n--) put(c); }
 void disp_push(const color_t *px, uint32_t n) { if (gfx_dry) { while (n--) gfx_sig_mix(*px++); return; } while (n--) put(gfx_out(*px++)); }
+
+// Name-based simulator routing. Never change the radio's enum values for old tests.
+static int app_of(const char *name)
+{
+	static const struct { const char *name; ui_app_t app; } apps[] = {
+		{"P25", A_P25}, {"SCOPE", A_SCOPE}, {"SCAN", A_SCAN}, {"CONTACTS", A_CONTACTS}, {"ZONES", A_ZONES}, {"CHANNELS", A_CHANNELS}, {"RECENT", A_RECENT}, {"APRS", A_APRS}, {"SAT", A_SAT}, {"WEATHER", A_WEATHER}, {"REPEAT", A_REPEAT}, {"FM", A_FM}, {"PAGER", A_PAGER}, {"DUAL", A_DUAL}, {"CLOCK", A_CLOCK}, {"TOOLS", A_TOOLS}, {"TEXT", A_TEXT}, {"GPS", A_GPS}, {"KEYTEST", A_KEYTEST}, {"RADIOCHK", A_RADIOCHK}, {"SIGNALS", A_SIGNALS}, {"HUNT", A_HUNT}, {"RSSI", A_RSSI}, {"TONE", A_TONE}, {"MORSE", A_MORSE}, {"CALL", A_CALL}, {"REF", A_REF}, {"LIGHT", A_LIGHT}, {"CB", A_CB}, {"CLONE", A_CLONE}, {"SMETER", A_SMETER}, {"WAYPT", A_WAYPT}, {"DTMF", A_DTMF}, {"WIRESX", A_WIRESX}, {"NET", A_NET}, {"CHEDIT", A_CHEDIT}, {"FIND", A_FIND}, {"FCOUNT", A_FCOUNT}, {"TRACKAPP", A_TRACKAPP}, {"WXALERT", A_WXALERT}, {"NUMENT", A_NUMENT}, {"SSTV", A_SSTV}, {"DMRCHK", A_DMRCHK}, {"GW", A_GW}, {"SSDV", A_SSDV}, {"MSGS", A_MSGS}, {"INBOX", A_INBOX}, {"DV", A_DV}, {"CHATS", A_CHATS}, {"IMAGES", A_IMAGES}, {"FARM", A_FARM}
+	};
+	for (unsigned i = 0; i < sizeof apps / sizeof apps[0]; i++) if (!strcmp(name, apps[i].name)) return apps[i].app;
+	return -1;
+}
 
 static int key_of(const char *s)
 {
@@ -243,6 +255,13 @@ int main(int argc, char **argv)
 			if (!strncmp(t, "c4fm:", 5)) {	// EA7JRS: a Yaesu radio's GPS heard in C4FM: c4fm:CALL,lat,lon (degrees)
 				char cl[12] = { 0 }; double la = 0, lo = 0; sscanf(t + 5, "%11[^,],%lf,%lf", cl, &la, &lo);
 				void aprs_heard_c4fm(const char *, int32_t, int32_t, const char *); aprs_heard_c4fm(cl, (int32_t)(la * 1e5), (int32_t)(lo * 1e5), "FT5D"); ui_tick(400); ui_redraw(); continue;
+			}
+			if (!strcmp(t, "screenstate")) { printf("%d:%d|", (int)ui_screen_current(), ui_is_app(A_FM)); continue; }
+			if (!strncmp(t, "openapp:", 8) || !strncmp(t, "appis:", 6)) {
+				int query = t[0] == 'a', app = app_of(t + (query ? 6 : 8));
+				if (app < 0) { fprintf(stderr, "Unknown simulator app: %s\n", t); return 2; }
+				if (query) printf("%d|", ui_is_app((ui_app_t)app)); else ui_demo_open(200 + app);
+				continue;
 			}
 			if (!strncmp(t, "open:", 5)) { void ui_demo_open(int); ui_demo_open(atoi(t + 5)); continue; }	// an app by its tile
 			if (!strcmp(t, "cbmod")) { extern int sim_cb_fm, sim_cb_uk; printf("cb=%s%s|", sim_cb_fm ? "FM" : "AM", sim_cb_uk ? "+UK" : ""); continue; }	// EA7JRS: tests: CB radio's AM / FM
@@ -425,15 +444,6 @@ int main(int argc, char **argv)
 					for (int i = 0; i < n && i < 20; i++) { snprintf(L->r[i].id, sizeof L->r[i].id, "%d", 10 + i);	/* 1.8 (PR #207): ids are text */ snprintf(L->r[i].name, 17, "%s", nm[i % 7]); snprintf(L->r[i].desc, 15, "%s", ds[i % 7]); L->r[i].users = (uint8_t)(i * 3 % 7); }
 					L->n = (uint8_t)(n > 20 ? 20 : n); L->done = (uint8_t)(cut ? 2 : 1); L->seq++; }
 				continue; }
-			if (!strcmp(t, "rdsdemo")) {	// EA7JRS: pictures: a station's RDS as rds.c takes it (pop, TP, RT+ artist / title)
-				int rds_group(uint16_t, uint16_t, uint16_t, uint16_t, uint16_t);
-				const char *rt = "ADELE - HELLO   \r   ";
-				for (int pass = 0; pass < 2; pass++) {
-					for (int sg = 0; sg < 5; sg++) rds_group(0, 0xE211, (uint16_t)(0x2000 | 1 << 10 | 10 << 5 | sg), (uint16_t)((unsigned char)rt[sg * 4] << 8 | (unsigned char)rt[sg * 4 + 1]), (uint16_t)((unsigned char)rt[sg * 4 + 2] << 8 | (unsigned char)rt[sg * 4 + 3]));
-					rds_group(0, 0xE211, (uint16_t)(0x3000 | 1 << 10 | 10 << 5 | 22), 0, 0x4BD7);
-					rds_group(0, 0xE211, (uint16_t)(0xB000 | 1 << 10 | 10 << 5 | 1 << 4 | 1 << 3), (uint16_t)(4 << 13 >> 3 & 0 | (4 & 7) << 13 | 0 << 7 | 4 << 1), (uint16_t)(1 << 11 | 8 << 5 | 4));
-				}
-				ui_redraw(); continue; }
 			if (!strncmp(t, "rx:", 3)) { rv.rx = 1; rv.level = (uint8_t)atoi(t + 3); ui_redraw(); continue; }
 			if (!strcmp(t, "SK1DN") || !strcmp(t, "SK2DN") || !strcmp(t, "sk1dn") || !strcmp(t, "sk2dn")) {
 				int hk = t[2] == '1' ? K_SK1 : K_SK2;
@@ -478,6 +488,43 @@ int main(int argc, char **argv)
 				farm_rally_on_status(1000003, 1, 2);
 				farm_rally_on_status(1000004, 1, 1);
 				ui_redraw(); continue;
+			}
+			// homestead5: deterministic simulator-only fixtures (no RF).
+			if (!strcmp(t, "j19g:seed")) {
+				saved.dmr_id = farm_fleet_slot_id(0);
+				uint32_t now = radio_farm_ms();
+				for (int i = 1; i < FARM_FLEET_N; i++) {
+					uint32_t then = now - (i == 4 ? 720000u : (uint32_t)i * 15000u);
+					farm_nbr_note_rx(farm_fleet_slot_id(i), -70 - i * 8, (uint8_t)(i == 3 ? 18 : 100 - i * 10), 0, then);
+					farm_bc_record(farm_fleet_slot_id(i), gps.lat_e5 + i * 800, gps.lon_e5 + i * 250, -70, then);
+				}
+				dmr_last.src = farm_fleet_slot_id(2); dmr_last.age_ms = 12000;
+				strcpy(dmr_last.alias, "TRACTOR"); ui_redraw(); continue;
+			}
+			if (!strcmp(t, "j19g:home")) {
+				farm_wp_set(0, gps.lat_e5, gps.lon_e5); farm_fixed_pos_set(1); continue;
+			}
+			if (!strcmp(t, "j19g:wx")) {
+				farm_wx_on_alert(farm_fleet_slot_id(1), 1, 6); ui_tick(10); ui_redraw(); continue;
+			}
+			if (!strcmp(t, "j19g:wxlocal")) {
+				int16_t pcm[160];
+				for (int i = 0; i < 160; i++) pcm[i] = (int16_t)(5000.0 * m_sin(2 * M_PI_D * 1050.0 * i / 8000.0));
+				for (int i = 0; i < 150; i++) farm_wx_feed_pcm(pcm, 160, 8000, radio_farm_ms() + (uint32_t)i * 20u);
+				ui_tick(10); ui_redraw(); continue;
+			}
+			if (!strcmp(t, "j19g:state")) {
+				int32_t la = gps.lat_e5, lo = gps.lon_e5;
+				int origin = farm_cmd_origin(gps.fix && !gps_check_suspect(), &la, &lo);
+				farm_cmd_pos_t po;
+				int have = farm_cmd_position(2, origin, la, lo, radio_farm_ms(), &po);
+				printf("base=%d page=%d wx=%d origin=%d pos=%d metres=%u age=%u|",
+					farm_parked_is_base(), farm_ui_base_page(), farm_ui_command_wx_pending(), origin, have,
+					(unsigned)po.metres, (unsigned)(po.age_ms / 1000));
+				continue;
+			}
+			if (!strcmp(t, "j19g:baseboot")) {
+				farm_parked_set_mode(FARM_PARK_BASE); ui_tick(10); ui_redraw(); continue;
 			}
 			if (!strcmp(t, "watchkeys")) { fl_keys = 1; continue; }
 			if (!strcmp(t, "flkreset")) { fl_px = 0; fl_ticks = 0; continue; }	// tests: what blinked while setting up is not counted

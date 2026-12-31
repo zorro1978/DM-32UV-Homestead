@@ -22,7 +22,7 @@ for i, r in enumerate(recs): img[3 * 4096 + 40 * i:3 * 4096 + 40 * i + 40] = r
 open(sys.argv[1], 'wb').write(img)
 PY
 }
-P="v0=0,v1=4,x254=3"; M="m0=146520000,m5=446000000"
+P="v0=0,v1=4,x254=3,x219=21,x220=0"; M="m0=146520000,m5=446000000"
 run() { img /tmp/chmode_test.bin "$1"; SIM_FLASH=/nonexistent SIM_CH=/tmp/chmode_test.bin SIM_POKE="$2" SIM_DUMP="$4" $sim "$3" /tmp/chmode_test.rgb565 | tr '\n' ' '; }
 check() { n=$((n+1)); if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1"; echo "  got  $2"; echo "  want $3"; fails=$((fails+1)); fi; }
 # the zone list: WaveX, A, B, C, D (the Memories and Repeaters show only with channels in them)
@@ -51,6 +51,7 @@ check "scan, My zones, A and D ticked: only those" "$(run 1001 "$P,x211=1" "quie
 check "scan, My zones, nothing ticked: every zone of yours, as before" "$(run 0000 "$P,x211=1" "quiet $A # who $(S 8)")" "A1|A2|A3|B1|B2|D1|D2|A1|A2|"
 check "scan, This zone: the ticks change nothing" "$(run 1001 "$P" "quiet $A # who $(S 4)")" "A1|A2|A3|A1|A2|"
 check "scan, My zones, started in a zone that is not ticked: on into the ticked ones and round them" "$(run 1001 "$P,x211=1" "quiet $B # who $(S 6)")" "B1|B2|D1|D2|A1|A2|A3|"
+# configure the optional SK1 VFO/mode action (x219=21, x220=0); Homestead defaults remain Next zone/Dual watch.
 # the mode button: a press on the VFO goes to the next mode (v0 10 = AM), SK1 held goes back to the channels
 check "SK1 from a channel, then held on the VFO: the channel again" "$(run 1001 "$P" "$A up who sk1 t:300 who hold:sk1 t:300 who")" "A2|VFO|A2|"
 check "SK1 pressed on the VFO still steps the mode" "$(run 1001 "$P" "$A sk1 t:300 sk1 t:300 who" "v0")" "VFO|v0=10 "
@@ -59,9 +60,11 @@ check "SK1 held in another mode (two steps on): back to the channel, the VFO lef
 check "air band: SK1 to the VFO, SK1 again: the channel" "$(run 0000 "$P,m0=128500000" "open:4 down ok ok who sk1 t:300 who sk1 t:300 who")" "M0|VFO|M0|"
 check "not air band: SK1 again on the VFO steps the mode" "$(run 0000 "$P,m0=146520000" "open:4 down ok ok who sk1 t:300 who sk1 t:300 who" "v0")" "M0|VFO|VFO|v0=10 "
 # SK1 held on a channel: the next zone in channel mode, its first channel
-check "SK1 held on a channel: A to D to A" "$(run 1001 "$P" "$A up who hold:sk1 t:300 who up who hold:sk1 t:300 who")" "A2|D1|D2|A1|"
+check "SK1 held on a channel: A to D to A (remembered channel)" "$(run 1001 "$P" "$A up who hold:sk1 t:300 who up who hold:sk1 t:300 who")" "A2|D1|D2|A2|"
 check "SK1 held in a zone opened by hand: into the ticked ones" "$(run 1001 "$P" "$B who hold:sk1 t:300 who")" "B1|D1|"
 check "SK1 held with no other zone to go to: a press, as before (the VFO)" "$(run 1000 "$P" "$A up who hold:sk1 t:300 who")" "A2|VFO|"
 check "SK1 pressed on a channel with other zones ticked: the VFO, as always" "$(run 1001 "$P" "$A up who sk1 t:300 who")" "A2|VFO|"
 check "nothing ticked: SK1 held on a channel is a press (the VFO)" "$(run 0000 "$P" "$A up who hold:sk1 t:300 who")" "A2|VFO|"
+check "Homestead default short SK1 selects the next zone" "$(run 1001 "v0=0,v1=4,x254=6,x219=0,x220=0" "$A up who sk1 t:300 who")" "A2|B1|"
+check "Homestead default held SK1 remains Dual watch" "$(run 1001 "v0=0,v1=4,x254=6,x219=0,x220=0" "$A hold:sk1 t:300 rvab" | cut -d' ' -f1 | tr 2 1)" "1"
 echo "$n checks, $fails failed"; [ $fails = 0 ]

@@ -9,7 +9,6 @@
 #include "dmr.h"
 #include "draw.h"
 #include "flash.h"
-#include "fm.h"
 #include "fonts.h"
 #include "format.h"
 #include "gps.h"
@@ -93,14 +92,12 @@ void radiochk_draw(int full)
 		put_u(p, cal_drive(rf.hz, 2), 1, ' ');
 	}
 	RC_ADD(&f_tiny, 16, y + 2, t, C_TEXT); y += 20;
-	p = put_s(t, "FM ");
-	p = put_s(p, fm_chip_status() < 0 ? "-" : fm_chip_status() ? "ok" : "none");
-	p = put_s(p, "  Cable "); p = put_u(p, port_rx_count(), 1, ' ');	// 1.1.1: bytes heard on the cable
+	p = put_s(t, "Cable "); p = put_u(p, port_rx_count(), 1, ' ');	// 1.1.1: bytes heard on the cable
 	p = put_s(p, " ok"); p = put_u(p, port_frames_ok(), 1, ' ');	// 1.1.2: PC frames taken, and errors (bad checksums,
 	if (port_errors()) { p = put_s(p, " err"); p = put_u(p, port_errors(), 1, ' '); }	// overruns, framing, breaks)
 	if (board_uart_div != 45) { p = put_s(p, " "); p = put_u(p, board_sys_mhz, 1, ' '); p = put_s(p, "/"); p = put_u(p, board_uart_div, 1, ' '); }	// the clock / divisor, when odd
 	*p = 0;
-	RC_FIT(&f_small, 16, y, t, fm_chip_status() == 0 ? C_RED : board_uart_div != 45 || port_errors() ? C_ORANGE : C_TEXT, 206); y += 24;
+	RC_FIT(&f_small, 16, y, t, board_uart_div != 45 || port_errors() ? C_ORANGE : C_TEXT, 206); y += 24;
 	p = t;
 	if (gps.lost || gps.bad) {		// #282 (PR #287, Jon Schulman): GPS bytes lost (times) / damaged lines, since power on
 		p = put_s(p, "GPS err "); p = put_u(p, gps.lost, 1, ' '); *p++ = '/'; p = put_u(p, gps.bad, 1, ' '); p = put_s(p, "  ");

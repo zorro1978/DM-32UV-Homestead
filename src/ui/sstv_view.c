@@ -5,7 +5,6 @@
 #include "c7000.h"
 #include "chrome.h"
 #include "draw.h"
-#include "fm.h"
 #include "fonts.h"
 #include "format.h"
 #include "gfx.h"
@@ -251,7 +250,6 @@ static void sx_send(void)
 	const char *w = sx_why();
 	if (w[0]) { ui_toast(w); return; }
 	while (keys_scan() != K_NONE) { delay_ms(10); wd_feed(); }	// (the key that asked for it, let go first)
-	if (fm_playing()) fm_toggle();			// broadcast FM pauses, as for PTT
 	sx_setup();
 	if (!radio_ptt(1)) { ui_toast(radio_tx_why()); return; }
 	gfx_fill(0, SSTV_Y + SSTV_H, SAFE_W, SAFE_H - SSTV_Y - SSTV_H, C_BG);

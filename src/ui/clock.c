@@ -247,7 +247,7 @@ static void clock_part(int full)
 		p = put_s(t, "UTC "); p = put_u(p, gps.hour, 2, '0'); *p++ = ':'; p = put_u(p, gps.minute, 2, '0'); *p++ = ':'; *put_u(p, gps.second, 2, '0') = 0;
 		line_c(&f_small, 121, 20, 121, t, C_TEXT);
 		// where it comes from, and how long it has run by itself
-		static const char *const src[6] = { "", "From the GPS", "From another station", "Set by hand", "From the radio's clock", "From FM radio (RDS)" };
+		static const char *const src[6] = { "", "From the GPS", "From another station", "Set by hand", "From the radio's clock", "Legacy RDS time" };
 		p = put_s(t, src[gps.time_src < 6 ? gps.time_src : 0]);
 		uint32_t a = gps.time_age_s;
 		if (gps.time_src == GPS_TIME_GPS && a < 3) p = put_s(p, ", in step");

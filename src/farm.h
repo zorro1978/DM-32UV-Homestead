@@ -981,6 +981,15 @@ void farm_nbr_build_report(uint32_t now_ms, int8_t out_rssi[FARM_FLEET_N]);
 uint32_t farm_nbr_pick_relay(uint32_t my_id, uint32_t dst_id, uint32_t now_ms, int8_t *link_rssi_out);
 void farm_nbr_reach(uint32_t my_id, int fleet_idx, uint32_t now_ms, farm_reach_t *out);
 const farm_nbr_t *farm_nbr_entry(int fleet_idx);
+// homestead5 Command Center: local-only latest received fleet position, independent
+// of the breadcrumb ring. No new packets or persistent settings.
+#define FARM_CMD_DIST_UNKNOWN UINT32_MAX
+typedef struct { uint32_t metres, age_ms; } farm_cmd_pos_t;
+enum { FARM_CMD_NO_ORIGIN, FARM_CMD_GPS_ORIGIN, FARM_CMD_HOME_ORIGIN };
+int farm_cmd_origin(int gps_ok, int32_t *lat_e5, int32_t *lon_e5);
+int farm_cmd_position(int slot, int origin, int32_t base_lat, int32_t base_lon,
+                      uint32_t now_ms, farm_cmd_pos_t *out);
+
 uint32_t farm_nbr_active_parked_relay(uint32_t now_ms);
 
 // Directed WXM enqueue + delivery retry with backoff (10s / 15s / 20s, max 3)

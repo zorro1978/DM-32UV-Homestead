@@ -6,7 +6,6 @@
 #include "contacts.h"
 #include "dmr.h"
 #include "draw.h"
-#include "fm.h"
 #include "fonts.h"
 #include "format.h"
 #include "gfx.h"
@@ -489,7 +488,6 @@ void call_tick(uint32_t ms)
 					if (cl_state == CL_TALK) { if (rv.tx) radio_ptt(0); cl_hf = 0; cl_finish("Call ended", 1); }
 					ui_prepare_call_interrupt();
 					cl_peer = from; cl_state = CL_IN; cl_ms = 0; cl_ring_at = 0; cl_ring_ms = 1000000;
-					if (fm_playing()) fm_toggle();
 					backlight(1);
 					ui_enter_app_view(A_CALL); cl_call_draw();
 					here = 1;

@@ -270,10 +270,12 @@ int main(void)
 		check("why: CB 27 MHz = no transmitter below 136 MHz", !strncmp(rf_tx_why(27185000u, 0), "No transmitter below 136", 24), rf_tx_why(27185000u, 0));
 		check("why: 300 and 480 MHz = no transmitter on this frequency", !strncmp(rf_tx_why(300000000u, 0), "No transmitter on this", 22) && !strncmp(rf_tx_why(480000000u, 0), "No transmitter on this", 22), "");
 		check("why: 406.05 MHz = distress beacons", !strncmp(rf_tx_why(406050000u, 0), "406.0-406.1", 11), rf_tx_why(406050000u, 0));
-		check("why: 156.800 MHz (marine 16) = marine VHF", !strncmp(rf_tx_why(156800000u, 0), "Marine VHF", 10), rf_tx_why(156800000u, 0));
-		check("why: 151.000 MHz = not in this install's bands", !strncmp(rf_tx_why(151000000u, 0), "Not in this install", 19), rf_tx_why(151000000u, 0));
-		check("why: DMR on GMRS 462.5625 = FM only", !strncmp(rf_tx_why(462562500u, 1), "GMRS: FM only", 13), rf_tx_why(462562500u, 1));
+		check("why: 156.800 MHz (marine 16) = marine VHF", !strncmp(rf_tx_why_mode(156800000u, 0, 0), "Marine VHF", 10), rf_tx_why_mode(156800000u, 0, 0));
+		check("why: 151.000 MHz = not in this install's bands", !strncmp(rf_tx_why_mode(151000000u, 0, 0), "Not in this install", 19), rf_tx_why_mode(151000000u, 0, 0));
+		check("why: DMR on GMRS 462.5625 = FM only", !strncmp(rf_tx_why_mode(462562500u, 1, 0), "GMRS: FM only", 13), rf_tx_why_mode(462562500u, 1, 0));
 		check("why: 145.500 allowed = only the synthesizer is left", !strncmp(rf_tx_why(145500000u, 1), "TX synthesizer", 14), rf_tx_why(145500000u, 1));
+		check("listen-only installer refuses TX", !tx_policy_ok_mode(145500000u, 0, 1) && !strncmp(rf_tx_why_mode(145500000u,0,1), "Listen-only", 11), "");
+		check("all policies protect distress band", !tx_policy_ok_mode(406050000u,0,0) && !tx_policy_ok_mode(406050000u,0,1) && !tx_policy_ok_mode(406050000u,0,2), "");
 		section = '-';
 		check("why: no chip = radio chip not locked", !strcmp(rf_tx_why(145500000u, 0), "Radio chip not locked"), "");
 		section = sv;

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // WaveX DM-32 (1.8-homestead14): Farm Tools app (Full Field Suite)
 #include "farm_view.h"
+#include "version.h"
 #include "board.h"
 #include "boot.h"
 #include "chrome.h"
@@ -69,6 +70,7 @@ enum {
 	FV_SEC,
 	FV_MISSED,
 	FV_FLEETCHECK,
+	FV_COMMAND,
 };
 
 #define FV_MENU_N 36
@@ -117,6 +119,11 @@ static uint32_t fv_panic_hold_ms;
 static uint8_t fv_panic_confirm;
 static uint32_t fv_park_back_ms;
 static uint8_t fv_park_ovr;
+// Base dashboard state: transient UI only, never changes relay or saved settings.
+static uint8_t fv_cmd_sel, fv_cmd_detail, fv_cmd_shown;
+static uint8_t fv_cmd_wx_pending, fv_cmd_wx_radio_was;
+static uint32_t fv_cmd_wx_hz, fv_cmd_wx_ms, fv_cmd_wx_seen;
+
 
 static const uint32_t iv_ms[4] = { 0, 15u * 60000u, 30u * 60000u, 60u * 60000u };
 static const char *const iv_lbl[4] = { "Off", "15m", "30m", "60m" };
@@ -250,6 +257,10 @@ static void draw_header_box(const char *title, const char *sub)
 	}
 }
 
+static void fv19_header(const char *title, const char *sub);
+static void fv19_softkeys(const char *l, const char *r);
+static void fv_live_redraw(void);
+
 static void draw_menu(void)
 {
 	static const char *const items[FV_MENU_N] = {
@@ -264,12 +275,12 @@ static void draw_menu(void)
 	if (fv_sel < fv_top) fv_top = fv_sel;
 	if (fv_sel >= fv_top + FV_MENU_VIS) fv_top = fv_sel - FV_MENU_VIS + 1;
 
-	char sub[40], *sp = put_s(sub, "1.8-homestead4  ");
+	char sub[40], *sp = put_s(sub, WAVEX_VERSION "  ");
 	sp = put_u(sp, (uint32_t)(fv_sel + 1), 1, ' ');
 	sp = put_s(sp, "/");
 	sp = put_u(sp, FV_MENU_N, 1, ' ');
 	if (farm_night_is_active()) put_s(sp, "  NIGHT");
-	draw_header_box("Farm Tools", sub);
+	fv19_header("Farm Tools", sub);
 
 	uint32_t wid = 0, wiv = 0, wrem = 0; int wst = 0;
 	farm_watch_get(&wid, &wiv, &wrem, &wst);
@@ -283,8 +294,6 @@ static void draw_menu(void)
 		int sel = (i == fv_sel);
 		color_t bg = sel ? FV_SEL : C_CARD;
 		color_t fg = sel ? C_WHITE : C_TEXT;
-		gfx_fill(8, y, SAFE_W - 16, 31, bg);
-		gfx_text(&f_small, 14, y + 7, items[i], fg, bg);
 
 		char r[20] = "";
 		color_t rc = sel ? C_CYAN : C_DIM;
@@ -487,9 +496,12 @@ static void draw_menu(void)
 			break;
 		}
 		int rw = gfx_text_w(&f_tiny, r);
-		gfx_text(&f_tiny, SAFE_W - 14 - rw, y + 10, r, rc, bg);
+		gfx_text_panel(8, y, SAFE_W - 16, 31, bg, (gfx_item_t[]){
+			{ &f_small, 14, (int16_t)(y + 7), fg, items[i] },
+			{ &f_tiny, (int16_t)(SAFE_W - 14 - rw), (int16_t)(y + 10), rc, r }
+		}, 2);
 	}
-	draw_softkeys("Select", "Back");
+	fv19_softkeys("Select", "Back");
 }
 
 // ---- Feature 1: Silent 1-Tap Link Check ----
@@ -1897,6 +1909,177 @@ static void draw_reach(void)
 	draw_softkeys("Beacon", "Back");
 }
 
+// ---- 1.8-homestead19g: Base Command Center (display only) ----
+// 1.8-homestead19i: Base mode opens on the Base Relay screen; the Command Center is reached with key 5
+static void base_relay_open(void)
+{
+	fv_cmd_shown = 1;
+	fv_cmd_detail = 0;
+	fv_mode = FV_PARKED;
+	farm_draw();
+}
+
+static void command_open(void)
+{
+	fv_cmd_shown = 1;
+	fv_cmd_detail = 0;
+	fv_mode = FV_COMMAND;
+	farm_draw();
+}
+
+int farm_ui_base_page(void)
+{
+	if (!ui_is_app(A_FARM) || !farm_parked_is_base()) return 0;
+	if (fv_mode == FV_COMMAND) return fv_cmd_detail ? 2 : 1;
+	return fv_mode == FV_PARKED ? 3 : 0;
+}
+int farm_ui_command_wx_pending(void) { return fv_cmd_wx_pending; }
+
+static void command_wx_note(uint32_t hz)
+{
+	fv_cmd_wx_hz = hz;
+	fv_cmd_wx_ms = radio_farm_ms();
+	fv_cmd_wx_pending = 1;
+}
+
+static void command_distance(char *out, uint32_t m)
+{
+	if (m == FARM_CMD_DIST_UNKNOWN) { put_s(out, "--"); return; }
+	if (m < 161u) {
+		uint32_t ft = ((m * 328u + 500u) / 1000u) * 10u;
+		if (ft < 10u) { put_s(out, "<10ft"); return; }
+		put_s(put_u(out, ft, 1, ' '), "ft");
+	} else {
+		uint32_t mi10 = (m * 10u + 804u) / 1609u;
+		put_s(put_fix(out, (int32_t)mi10, 1), "mi");
+	}
+}
+
+typedef struct {
+	farm_cmd_pos_t pos;
+	uint32_t age;
+	uint8_t local, trusted, seen, battery, has_pos;
+	int8_t rssi;
+} command_row_t;
+
+static void command_row(int slot, int origin, int32_t la, int32_t lo, uint32_t now, command_row_t *r)
+{
+	memset(r, 0, sizeof *r);
+	r->pos.metres = FARM_CMD_DIST_UNKNOWN;
+	uint32_t id = farm_fleet_slot_id(slot);
+	r->local = id == radio_dmr_id_now();
+	r->trusted = (uint8_t)farm_fleet_is_trusted(id);
+	if (r->local) { r->battery = rv.battery; return; }
+	if (!r->trusted) return;
+	const farm_nbr_t *n = farm_nbr_entry(slot);
+	if (n && (n->flags & FARM_NBR_FLAG_VALID)) {
+		r->seen = 1; r->age = now == 0 && n->last_seen_ms == 1 ? 0 : now - n->last_seen_ms;
+		r->battery = n->batt_pct; r->rssi = n->rssi_dbm;
+	}
+	r->has_pos = (uint8_t)farm_cmd_position(slot, origin, la, lo, now, &r->pos);
+	if (r->has_pos && (!r->seen || r->pos.age_ms < r->age)) { r->seen = 1; r->age = r->pos.age_ms; }
+}
+
+static color_t command_status(const command_row_t *r)
+{
+	if (!r->trusted && !r->local) return C_DIM;
+	if (r->local) return C_CYAN;
+	if (!r->seen) return C_DIM;
+	if (r->age > FARM_NBR_STALE_MS) return C_RED;
+	if (r->battery && r->battery < 20) return C_ORANGE;
+	return C_GREEN;
+}
+
+static void command_footer(uint32_t now)
+{
+	char last[54], age[12], wx[42], *p;
+	p = put_s(last, "Last DMR: ");
+	if (!dmr_last.src) put_s(p, "None");
+	else if (dmr_last.alias[0]) put_s(p, dmr_last.alias);
+	else put_caller(p, dmr_last.src, 0);
+	put_s(age, "");
+	if (dmr_last.src) { if (dmr_last.active) put_s(age, "RX"); else radio_fmt_age(dmr_last.age_ms, age); }
+	fit_dots(&f_tiny, last, SAFE_W - 28 - gfx_text_w(&f_tiny, age));
+	gfx_text_panel(8, 207, SAFE_W - 16, 23, C_CARD, (gfx_item_t[]){
+		{ &f_tiny, 12, 213, C_TEXT, last },
+		{ &f_tiny, (int16_t)(SAFE_W - 12 - gfx_text_w(&f_tiny, age)), 213, C_CYAN, age }
+	}, 2);
+	if (fv_cmd_wx_pending) {
+		p = put_s(wx, "WX ALERT ");
+		if (fv_cmd_wx_hz) p = put_s(put_freq(p, fv_cmd_wx_hz, 3), " ");
+		put_age_short(p, now - fv_cmd_wx_ms);
+	} else {
+		farm_wx_info_t wi; farm_wx_info(&wi);
+		put_s(wx, wi.on ? (wi.dwelling ? "WX: Listening" : "WX: Periodic watch") : "WX: Watch off");
+	}
+	fit_dots(&f_small, wx, SAFE_W - 24);
+	gfx_text_panel(8, 233, SAFE_W - 16, 29, fv_cmd_wx_pending ? C_CARD : C_BG,
+		(gfx_item_t[]){{ &f_small, 12, 239, fv_cmd_wx_pending ? C_ORANGE : C_DIM, wx }}, 1);
+	gfx_text_panel(8, 264, SAFE_W - 16, 19, C_BG, (gfx_item_t[]){
+		{ &f_tiny, 12, 267, C_DIM, fv_cmd_wx_pending ? "5/Back:Relay  4:WX Ack" : "5/Back:Relay  * old GPS" }
+	}, 1);
+}
+
+static void draw_command(void)
+{
+	int32_t la = gps.lat_e5, lo = gps.lon_e5;
+	int origin = farm_cmd_origin(gps.fix && !gps_check_suspect(), &la, &lo);
+	uint32_t now = radio_farm_ms();
+	char sub[36], *p = put_s(sub, "BASE ACTIVE  ");
+	p = put_s(p, origin == FARM_CMD_GPS_ORIGIN ? "GPS" : origin == FARM_CMD_HOME_ORIGIN ? "Home" : "No base GPS");
+	if (rv.battery_mv) { p = put_s(p, "  "); p = put_fix(p, rv.battery_mv / 10u, 2); put_s(p, "V"); }
+	fv19_header("Base Command", sub);
+	if (fv_cmd_detail) {
+		command_row_t r; command_row(fv_cmd_sel, origin, la, lo, now, &r);
+		char a[32], b[32], c[32], d[32], e[32];
+		p = put_s(a, "R"); p = put_u(p, fv_cmd_sel + 1u, 1, ' '); p = put_s(p, "  ID "); put_u(p, farm_fleet_slot_id(fv_cmd_sel), 1, ' ');
+		p = put_s(b, "Battery: "); if (r.battery || r.local) put_s(put_u(p, r.battery, 1, ' '), "%"); else put_s(p, "--");
+		p = put_s(c, "Last heard: "); if (r.local) put_s(p, "Local base"); else if (r.seen) put_age_short(p, r.age); else put_s(p, "No report");
+		p = put_s(d, "Distance: "); if (r.local) put_s(p, "BASE"); else command_distance(p, r.pos.metres);
+		p = put_s(e, "GPS report: "); if (r.local) put_s(p, origin ? "Base origin" : "No reference"); else if (r.has_pos) put_age_short(p, r.pos.age_ms); else put_s(p, "No report");
+		if (r.has_pos && r.pos.age_ms > FARM_NBR_STALE_MS) put_s(e + strlen(e), " *");
+		gfx_text_panel(8, 70, SAFE_W - 16, 132, C_CARD, (gfx_item_t[]){
+			{ &f_med, 14, 74, command_status(&r), a },
+			{ &f_small, 14, 103, C_TEXT, b },
+			{ &f_small, 14, 125, C_TEXT, c },
+			{ &f_small, 14, 147, C_CYAN, d },
+			{ &f_small, 14, 169, r.has_pos && r.pos.age_ms > FARM_NBR_STALE_MS ? C_ORANGE : C_DIM, e }
+		}, 5);
+		command_footer(now);
+		fv19_softkeys("Fleet", "Back");
+		return;
+	}
+	gfx_text_panel(8, 68, SAFE_W - 16, 18, C_BG, (gfx_item_t[]){
+		{ &f_tiny, 12, 69, C_DIM, "Radio" },
+		{ &f_tiny, 52, 69, C_DIM, "Batt" },
+		{ &f_tiny, 99, 69, C_DIM, "Distance" },
+		{ &f_tiny, 169, 69, C_DIM, "Heard" }
+	}, 4);
+	for (int i = 0; i < FARM_FLEET_N; i++) {
+		command_row_t r; command_row(i, origin, la, lo, now, &r);
+		char id[5], bt[8], ds[16], ag[12];
+		put_u(put_s(id, "R"), (uint32_t)(i + 1), 1, ' ');
+		if (r.battery || r.local) put_s(put_u(bt, r.battery, 1, ' '), "%"); else put_s(bt, "--");
+		if (r.local) put_s(ds, "BASE"); else command_distance(ds, r.pos.metres);
+		int old = r.has_pos && r.pos.age_ms > FARM_NBR_STALE_MS && r.pos.metres != FARM_CMD_DIST_UNKNOWN;
+		if (old) put_s(ds + strlen(ds), "*");
+		if (r.local) put_s(ag, "Local");
+		else if (!r.trusted) put_s(ag, "Blocked");
+		else if (r.seen) put_age_short(ag, r.age);
+		else put_s(ag, "--");
+		int y = 86 + i * 24, ty = y + 4;
+		color_t status = command_status(&r), bg = i == fv_cmd_sel ? FV_SEL : C_CARD;
+		gfx_text_panel(8, y, SAFE_W - 16, 23, bg, (gfx_item_t[]){
+			{ &f_small, 12, (int16_t)ty, status, id },
+			{ &f_small, (int16_t)(82 - gfx_text_w(&f_small, bt)), (int16_t)ty, r.battery && r.battery < 20 ? C_ORANGE : C_TEXT, bt },
+			{ &f_tiny, (int16_t)(154 - gfx_text_w(&f_tiny, ds)), (int16_t)(ty+2), old ? C_ORANGE : C_CYAN, ds },
+			{ &f_tiny, (int16_t)(SAFE_W - 12 - gfx_text_w(&f_tiny, ag)), (int16_t)(ty+2), status, ag }
+		}, 4);
+	}
+	command_footer(now);
+	fv19_softkeys("Details", "Back");
+}
+
 // ---- 1.8-homestead19: Parked Relay / Base Relay ----
 static void draw_parked(void)
 {
@@ -1985,6 +2168,10 @@ static void draw_parked(void)
 		p = put_s(p, "  7:Stuck "); put_s(p, sk ? "On" : "Off");
 		gfx_text(&f_tiny, 14, 238, ln, fx ? C_CYAN : C_DIM, C_CARD);
 	}
+	if (pk->is_base)
+		gfx_text_panel(8, 254, SAFE_W - 16, 18, C_CARD, (gfx_item_t[]){
+			{ &f_tiny, 14, 256, C_CYAN, "5: Fleet Command Center" }
+		}, 1);
 	draw_softkeys(pk->exit_confirm ? "Exit" : "Toggle", "Back");
 }
 
@@ -2215,6 +2402,7 @@ static void farm_draw_raw(void)
 	case FV_REKEY:       draw_rekey(); break;
 	case FV_REACH:       draw_reach(); break;
 	case FV_PARKED:      draw_parked(); break;
+	case FV_COMMAND:     draw_command(); break;
 	case FV_RALLY:       draw_rally(); break;
 	case FV_SEC:         draw_sec(); break;
 	case FV_MISSED:      draw_missed(); break;
@@ -2415,8 +2603,8 @@ void farm_key(int k)
 	if (fv_mode == FV_MISSED) { missed_key(k); return; }
 	if (fv_mode == FV_MENU) {
 		if (k == K_BACK) { ui_leave_app(); return; }
-		if (k == K_UP)   { fv_sel = (fv_sel + FV_MENU_N - 1) % FV_MENU_N; farm_draw(); return; }
-		if (k == K_DOWN) { fv_sel = (fv_sel + 1) % FV_MENU_N; farm_draw(); return; }
+		if (k == K_UP)   { fv_sel = (fv_sel + FV_MENU_N - 1) % FV_MENU_N; fv_live_redraw(); return; }
+		if (k == K_DOWN) { fv_sel = (fv_sel + 1) % FV_MENU_N; fv_live_redraw(); return; }
 		if (k == K_OK) {
 			static const uint8_t map[FV_MENU_N] = {
 				FV_REPLAY, FV_BATTERY, FV_GUARD, FV_RFI, FV_HOMING,
@@ -2436,6 +2624,7 @@ void farm_key(int k)
 			if (fv_sel == 35) fv_fc_sel = 0;
 			fv_mode = map[fv_sel];
 			fv_distress_hold_ms = 0;
+			if (fv_mode == FV_PARKED && farm_parked_is_base()) { base_relay_open(); return; }
 			if (fv_mode == FV_MISSED) { farm_ui_open_missed(0); return; }
 			if (fv_mode == FV_LINK) {
 				uint32_t anc = farm_link_anchor_get();
@@ -3034,6 +3223,23 @@ void farm_key(int k)
 		return;
 	}
 
+	if (fv_mode == FV_COMMAND) {
+		if (k == K_P2 || k == K_5 || !farm_parked_is_base()) { fv_mode = FV_PARKED; fv_cmd_detail = 0; farm_draw(); return; }
+		if (k == K_P1) { if (fv_cmd_detail) { fv_cmd_detail = 0; farm_draw(); } return; }
+		if (k == K_BACK) {
+			if (fv_cmd_detail) fv_cmd_detail = 0;
+			else fv_mode = FV_PARKED;	// 1.8-homestead5: short Back returns to the Base Relay screen
+			farm_draw(); return;
+		}
+		if (k == K_OK) { fv_cmd_detail = !fv_cmd_detail; farm_draw(); return; }
+		if (k == K_UP || k == K_DOWN) {
+			fv_cmd_sel = (uint8_t)((fv_cmd_sel + FARM_FLEET_N + (k == K_UP ? -1 : 1)) % FARM_FLEET_N);
+			fv_live_redraw(); return;
+		}
+		if (k == K_4) { fv_cmd_wx_pending = 0; fv_live_redraw(); return; } // display acknowledgement only
+		return;
+	}
+
 	if (fv_mode == FV_PARKED) {
 		const farm_parked_t *pk = farm_parked_state();
 		if (pk->exit_confirm) {
@@ -3050,6 +3256,7 @@ void farm_key(int k)
 			}
 			return;
 		}
+		if (pk->is_base && (k == K_P1 || k == K_5)) { command_open(); return; }
 		if (k == K_BACK) {
 			if (pk->state == FARM_PARK_ST_PROMPT) { farm_parked_prompt_answer(0, 0); farm_draw(); return; }
 			fv_park_ovr = 0;
@@ -3059,7 +3266,7 @@ void farm_key(int k)
 			uint8_t m = farm_parked_get_mode();
 			m = (uint8_t)((m + (k == K_UP ? 3u : 1u)) % 4u);
 			farm_parked_set_mode(m);
-			if (m == FARM_PARK_BASE) radio_farm_send_nbr_beacon();
+			if (m == FARM_PARK_BASE) { radio_farm_send_nbr_beacon(); base_relay_open(); return; }
 			farm_draw(); return;
 		}
 		if (k == K_STAR) {
@@ -3375,6 +3582,24 @@ int farm_ui_missed_is_dark(void) { return fv_mc_dark; }
 void farm_ui_tick(uint32_t ms, int raw_key)
 {
 	mc_sync_view();
+	int base = farm_parked_is_base();
+	if (!base) {
+		fv_cmd_shown = 0;
+		if (ui_is_app(A_FARM) && fv_mode == FV_COMMAND) { fv_mode = FV_PARKED; farm_draw(); }
+	} else {
+		farm_wx_info_t wi; farm_wx_info(&wi);
+		if (wi.alerts_sent && wi.alerts_sent != fv_cmd_wx_seen)
+			command_wx_note(farm_noaa_hz[wi.ch_idx < FARM_NOAA_N ? wi.ch_idx : 6]);
+		fv_cmd_wx_seen = wi.alerts_sent;
+		if (!fv_cmd_shown && ui_screen_current() == S_HOME && !rv.tx &&
+		    !farm_emcon_is_on() && !farm_sec_is_stunned()) {
+			ui_enter_app_view(A_FARM);
+			base_relay_open();
+		}
+	}
+	int wx_on = radio_wx_alert();
+	if (wx_on && !fv_cmd_wx_radio_was) command_wx_note(radio_wx_alert_hz());
+	fv_cmd_wx_radio_was = (uint8_t)(wx_on != 0);
 	if (fv_cov_clr_arm && (fv_cov_clr_ms += ms) >= 3000u) fv_cov_clr_arm = 0;
 
 	// 0a. Covert Duress: Status Ping long-press 1 (COPY) >= 1.5 s (screen shows normal COPY!)
@@ -3693,6 +3918,7 @@ void farm_ui_tick(uint32_t ms, int raw_key)
 	{
 		uint32_t wsrc = 0; uint8_t wch = 6;
 		if (farm_wx_take_rx_alert(&wsrc, &wch)) {
+			command_wx_note(farm_noaa_hz[wch < FARM_NOAA_N ? wch : 6]);
 			beep_tone(1050, 220); beep_tone(1500, 180); beep_done();
 			uint32_t hz = farm_noaa_hz[wch < FARM_NOAA_N ? wch : 6];
 			char w[64], *p = put_s(w, "NOAA WX ALERT (");
@@ -3711,7 +3937,7 @@ void farm_ui_tick(uint32_t ms, int raw_key)
 				farm_draw();
 				fv_live_ms = 0;
 			} else if ((fv_live_ms += ms) >= 500u) { fv_live_ms = 0; fv_live_redraw(); }
-		} else if (fv_mode == FV_LINK || fv_mode == FV_DISTRESS || fv_mode == FV_WP_GUIDE || fv_mode == FV_REPLAY || fv_mode == FV_BATTERY || fv_mode == FV_RFI || fv_mode == FV_HOMING || fv_mode == FV_MOVE || fv_mode == FV_SPEED || fv_mode == FV_RANGE || fv_mode == FV_ROT || fv_mode == FV_DF || fv_mode == FV_MESH || fv_mode == FV_VRELAY || fv_mode == FV_GODARK || fv_mode == FV_REKEY || fv_mode == FV_REACH || fv_mode == FV_PARKED || fv_mode == FV_RALLY || fv_mode == FV_SEC || fv_mode == FV_MISSED || fv_mode == FV_FLEETCHECK) {
+		} else if (fv_mode == FV_LINK || fv_mode == FV_DISTRESS || fv_mode == FV_WP_GUIDE || fv_mode == FV_REPLAY || fv_mode == FV_BATTERY || fv_mode == FV_RFI || fv_mode == FV_HOMING || fv_mode == FV_MOVE || fv_mode == FV_SPEED || fv_mode == FV_RANGE || fv_mode == FV_ROT || fv_mode == FV_DF || fv_mode == FV_MESH || fv_mode == FV_VRELAY || fv_mode == FV_GODARK || fv_mode == FV_REKEY || fv_mode == FV_REACH || fv_mode == FV_PARKED || fv_mode == FV_COMMAND || fv_mode == FV_RALLY || fv_mode == FV_SEC || fv_mode == FV_MISSED || fv_mode == FV_FLEETCHECK) {
 			if ((fv_live_ms += ms) >= 500u) { fv_live_ms = 0; fv_live_redraw(); }
 		}
 	}

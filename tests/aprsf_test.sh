@@ -7,7 +7,7 @@ NAV="t:200 open:998 down down down down down down down ok down down down down"	#
 run() { SIM_FLASH=/nonexistent SIM_POKE="$1" SIM_DUMP="$3" $sim "$2" /tmp/aprsf_test.rgb565 2>/dev/null | tr '\n' ' ' | sed 's/ $//'; }
 check() { n=$((n+1)); if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1"; echo "  got  $2"; echo "  want $3"; fails=$((fails+1)); fi; }
 
-check "a new radio: 144.390, nothing typed" "$(run "" "t:200 aprshz" "x102,x103,x254")" "144390000|x102=0 x103=0 x254=5"
+check "a new radio: 144.390, nothing typed" "$(run "" "t:200 aprshz" "x102,x103,x254")" "144390000|x102=0 x103=0 x254=6"
 check "Custom kept (144.630): in use after power-on" "$(run "v0=0,x254=4,x225=11,x102=119,x103=2" "t:200 aprshz" "")" "144630000|"
 check "#, then 144630 and OK: saved and in use" "$(run "v0=0,x254=4" "$NAV # t:100 1 4 4 6 3 0 ok t:100 aprshz" "x102,x103,x225")" "144630000|x102=119 x103=2 x225=11"
 check "four digits are the rest zero: 1452 = 145.200" "$(run "v0=0,x254=4" "$NAV # t:100 1 4 5 2 ok t:100 aprshz" "x102,x103")" "145200000|x102=177 x103=4"
@@ -22,5 +22,5 @@ check "FM presets (101.1, 99.9) and Roger level Low / DMR replies Off / Text for
 check "eight presets fill x[169..177], the weather codes after them untouched" \
  "$(run "v0=0,x254=4,x169=232,x170=252,x171=81,x172=84,x173=9,x174=212,x175=42,x176=91,x177=193,x178=77" "t:200 fmp" "x178")" "8:881:903:925:947:969:991:1013:1035|x178=77"
 check "from 1.5 (x[254] 3): its leftovers in x[169..177] and x[102..103] cleared once, the rows kept" \
- "$(run "v0=0,x254=3,x166=1,x167=0,x168=1,x169=55,x177=9,x102=7,x103=1" "t:200 fmp aprshz" "x166,x167,x168,x169,x177,x102,x103,x254")" "0|144390000|x166=1 x167=0 x168=1 x169=0 x177=0 x102=0 x103=0 x254=5"
+ "$(run "v0=0,x254=3,x166=1,x167=0,x168=1,x169=55,x177=9,x102=7,x103=1" "t:200 fmp aprshz" "x166,x167,x168,x169,x177,x102,x103,x254")" "0|144390000|x166=1 x167=0 x168=1 x169=0 x177=0 x102=0 x103=0 x254=6"
 echo "$n checks, $fails failed"; [ $fails = 0 ]

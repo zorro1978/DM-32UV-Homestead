@@ -18,7 +18,7 @@
 <meta name="twitter:title" content="DM-32UV-Homestead Firmware for the Baofeng DM-32UV">
 <meta name="twitter:description" content="DM-32UV-Homestead Firmware is a free, GPL-3.0 fork of WaveX 1.8 for the Baofeng DM-32UV. Features, beginner install steps and a browser installer.">
 <meta name="twitter:image" content="https://zorro1978.github.io/DM-32UV-Homestead/img/og-image.png">
-<script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"DM-32UV-Homestead Firmware","applicationCategory":"Firmware","operatingSystem":"Baofeng DM-32UV","softwareVersion":"1.8-homestead4","license":"https://www.gnu.org/licenses/gpl-3.0.html","url":"https://zorro1978.github.io/DM-32UV-Homestead/","downloadUrl":"https://github.com/zorro1978/DM-32UV-Homestead/releases/tag/v1.8-homestead3","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"DM-32UV-Homestead Firmware","applicationCategory":"Firmware","operatingSystem":"Baofeng DM-32UV","softwareVersion":"1.8-homestead5","license":"https://www.gnu.org/licenses/gpl-3.0.html","url":"https://zorro1978.github.io/DM-32UV-Homestead/","downloadUrl":"https://github.com/zorro1978/DM-32UV-Homestead/releases/tag/v1.8-homestead3","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}}</script>
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="style.css">
 </head>
@@ -39,12 +39,12 @@
 
 <div class="hero" id="top">
   <div class="hero-inner">
-    <p class="eyebrow">Free firmware for the Baofeng DM-32UV &middot; Version 1.8-homestead4</p>
+    <p class="eyebrow">Free firmware for the Baofeng DM-32UV &middot; Version 1.8-homestead5</p>
     <h1>DM-32UV-Homestead Firmware</h1>
     <p class="pitch">An independent fork of WaveX 1.8 for the Baofeng DM-32UV handheld. It adds a field and farm suite on top of everything WaveX already does: DMR, P25, NXDN, YSF, M17, D-STAR, APRS, GPS and the rest.</p>
     <p class="credit">Built on <a href="https://github.com/uv32-wavex/wavex-dm32">WaveX 1.8</a> by the WaveX authors and contributors. Homestead is not an official WaveX release.</p>
     <div class="buttons">
-      <a class="btn btn-primary" href="dm32uv-homestead-v1.8-homestead4-installer.html">Install in your browser</a>
+      <a class="btn btn-primary" href="dm32uv-homestead-v1.8-homestead5-installer.html">Install in your browser</a>
       <a class="btn btn-secondary" href="https://github.com/zorro1978/DM-32UV-Homestead/releases/latest">Download</a>
       <a class="btn btn-ghost" href="https://github.com/zorro1978/DM-32UV-Homestead">GitHub</a>
     </div>
@@ -55,6 +55,29 @@
 <main>
 
 <p class="exploit-warn" style="color:#c62828;font-weight:700;margin:0 0 12px;">&#9888; Known exploits in Baofeng&rsquo;s stock DM-32UV firmware: <a href="#baofeng-exploits" style="color:#c62828;text-decoration:underline;">read the warning</a>.</p>
+<section id="homestead5">
+<h2>What's new in homestead5</h2>
+<p>Changes since 1.8-homestead4.</p>
+<h3>Bug fixes</h3>
+<ul class="features">
+<li><h3>Quick Settings shortcut</h3><p>If SK2 hold is set to <strong>Quick settings</strong>, holding SK2 on Home now opens Quick Settings. Before, that choice was treated as Encrypt TX. The default for SK2 hold is still <strong>Encrypt TX</strong>.</p></li>
+<li><h3>Screen flicker</h3><p>The Farm Tools menu and the Base Command Center no longer blink when you scroll or change the selected radio.</p></li>
+<li><h3>VFO / mode on SK1</h3><p>The older VFO / channel mode switch is back as an optional SK1 key assignment, <strong>VFO / mode</strong>. The SK1 default is still <strong>Next zone</strong>.</p></li>
+</ul>
+<h3>Removals</h3>
+<ul class="features">
+<li><h3>FM broadcast radio and RDS removed</h3><p>We pulled it to free up room for upcoming features and keep the build comfortably inside its flash area. <strong>FM Radio</strong> is gone from the menu. The old FM radio shortcut does nothing and is labeled <strong>No action</strong>. The default SK2 key is labeled <strong>TX power</strong>. Analog FM voice, NOAA weather, and the digital modes are unchanged.</p></li>
+</ul>
+<h3>Base station</h3>
+<ul class="features">
+<li><h3>Base Relay screen first</h3><p>Entering Base mode opens the original <strong>Base Relay</strong> screen first. Up/Down still picks the relay mode.</p></li>
+<li><h3>Fleet Command Center</h3><p>Key <strong>5</strong> on the Base Relay screen opens the <strong>Fleet Command Center</strong>. The Base Relay screen shows <strong>5: Fleet Command Center</strong>. The Command Center lists each fleet radio with its battery, its distance from the base, and how long ago it was last heard. The bottom line shows the last DMR caller.</p></li>
+<li><h3>NOAA weather alert</h3><p>A NOAA weather alert stays on the Command Center until you press <strong>4</strong> to acknowledge it.</p></li>
+<li><h3>Back to the relay screen</h3><p>On the Command Center, <strong>5</strong> or a short <strong>Back</strong> returns to the Base Relay screen. Holding <strong>Back</strong> for 1.5 seconds still asks to exit Base mode.</p></li>
+<li><h3>Screen stays lit</h3><p>While a Base page is showing, the screen stays lit, unless EMCON is on.</p></li>
+</ul>
+</section>
+
 <section id="v4-updates">
 <h2>v4 updates (1.8-homestead4)</h2>
 <div class="mesh-hero">
@@ -187,13 +210,13 @@
   <h2>How to install it (the easy way)</h2>
 
   <div class="hosted">
-    <p>The installer and the backup page are also on this website, so you can open them straight from here instead of downloading them: <a href="dm32uv-homestead-v1.8-homestead4-installer.html">open the installer</a> &middot; <a href="dm32-backup.html">open the backup page</a>. They are the same files as on the Releases page. Use Chrome or Edge on a computer.</p>
+    <p>The installer and the backup page are also on this website, so you can open them straight from here instead of downloading them: <a href="dm32uv-homestead-v1.8-homestead5-installer.html">open the installer</a> &middot; <a href="dm32-backup.html">open the backup page</a>. They are the same files as on the Releases page. Use Chrome or Edge on a computer.</p>
   </div>
 
   <ol class="steps">
     <li>
       <h3>Step 1: Download two files</h3>
-      <p>From the <a href="https://github.com/zorro1978/DM-32UV-Homestead/releases/latest">Releases page</a>, download <code>dm32uv-homestead-v1.8-homestead4-installer.html</code> and <code>dm32-backup.html</code>. Save both somewhere easy to find, like your Desktop.</p>
+      <p>From the <a href="https://github.com/zorro1978/DM-32UV-Homestead/releases/latest">Releases page</a>, download <code>dm32uv-homestead-v1.8-homestead5-installer.html</code> and <code>dm32-backup.html</code>. Save both somewhere easy to find, like your Desktop.</p>
     </li>
     <li>
       <h3>Step 2: Back up your radio (don&rsquo;t skip this)</h3>
@@ -220,8 +243,8 @@
     <li>
       <h3>Step 5: Install</h3>
       <ol>
-        <li>Double-click <code>dm32uv-homestead-v1.8-homestead4-installer.html</code> so it opens in Chrome or Edge.</li>
-        <li>Under <strong>1. Choose what to install</strong>, keep <strong>WaveX 1.8-homestead4</strong> picked, then choose your Baofeng <code>.bin</code> file.</li>
+        <li>Double-click <code>dm32uv-homestead-v1.8-homestead5-installer.html</code> so it opens in Chrome or Edge.</li>
+        <li>Under <strong>1. Choose what to install</strong>, keep <strong>WaveX 1.8-homestead5</strong> picked, then choose your Baofeng <code>.bin</code> file.</li>
         <li>Tick the box that says you have a backup. Also tick the red box that says you understand this is beta software.</li>
         <li>Click <strong>Connect and install</strong>, then pick your cable from the list.</li>
         <li>Wait 1 to 2 minutes. <strong>Don&rsquo;t unplug anything or turn off the radio</strong> until it says it&rsquo;s done.</li>

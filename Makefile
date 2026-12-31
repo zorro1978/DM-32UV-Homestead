@@ -9,7 +9,7 @@ DEMO_PORT ?= 8766
 CC      = $(TC)gcc
 OBJCOPY = $(TC)objcopy
 SIZE    = $(TC)size
-UI_SRC  = src/ui/app_views.c src/ui/aprs_app.c src/ui/assets.c src/ui/chrome.c src/ui/clock.c src/ui/core.c src/ui/diagnostics.c src/ui/draw.c src/ui/fm.c src/ui/format.c \
+UI_SRC  = src/ui/app_views.c src/ui/aprs_app.c src/ui/assets.c src/ui/chrome.c src/ui/clock.c src/ui/core.c src/ui/diagnostics.c src/ui/draw.c src/ui/format.c \
           src/ui/home.c src/ui/launcher.c src/ui/list.c src/ui/monitors.c src/ui/morse.c src/ui/navigation.c src/ui/overlay.c src/ui/pc_progress.c \
           src/ui/pin.c src/ui/preferences.c src/ui/receiver_tools.c src/ui/settings_view.c src/ui/ssdv_app.c src/ui/sweep_tools.c src/ui/tick.c src/ui/weather_view.c \
           src/ui/tool_menu.c src/ui/utility_tools.c src/ui/signal_meters.c src/ui/wiresx_view.c src/ui/navigation_tools.c src/ui/morse_view.c \
@@ -20,7 +20,7 @@ SIM_FLAGS ?= -O1 -Wall -Wextra -Wno-unused-parameter
 CFLAGS  = $(EXTRA) -mcpu=ck803s -Os -g -ffunction-sections -fdata-sections -Wall -Wextra -Wno-unused-parameter \
           -ffreestanding -fno-builtin -std=gnu11 -Isrc
 LDFLAGS = -nostdlib -nostartfiles -Wl,--gc-sections -Wl,-Map=build/wavex-dm32.map -T src/link.ld
-SRC     = src/start.S src/irq.S src/mini.c src/main.c src/led.c src/missed.c src/fleetcheck.c src/boot.c src/board.c src/lcd.c src/keys.c src/gfx.c $(UI_SRC) src/gps.c src/geo.c src/region.c src/bandplan.c src/tonefind.c src/rf.c src/bcast.c src/rds.c src/radio.c src/ssdv.c src/rs8.c src/chans.c src/chmode.c src/track.c src/flash.c src/cal.c src/c7000.c src/settings.c src/repeaters.c src/contacts.c src/waypts.c src/aprs.c src/afsk.c src/ax25.c src/fx25.c src/il2p.c src/aprs_fmt.c src/pocsag.c src/flex.c src/same.c src/sstv.c src/sstvtx.c src/sats.c src/sgp4.c src/fmath.c src/codec.c src/ambe.c src/dmr.c src/farm.c src/voice.c src/fsk4.c src/nxdn.c src/p25.c src/p25fec.c src/p25tx.c src/phy.c src/nxdnfec.c src/nxdntx.c src/analog.c src/dpmr.c src/ysf.c src/ysf_gps.c src/ysftx.c src/conceal.c src/wxtext.c src/crypt.c src/iddb.c src/net.c src/port.c src/pcread.c src/hotspot.c src/rf/dmrFec.c src/rf/dmr_lc.c src/rf/dmrDataFrame.c src/t3.c src/m17.c src/dstar.c src/c2/codec2_fixed_3200.c src/c2/codec2_hifi_3200_dec.c src/c2/pack.c src/mbe/mbe2400.c src/mbe/mbe2400_frame.c src/mbe/mbe2400_tab.c src/mbe/mbe_dsp.c src/mbe/mbe_est.c src/mbe/mbe_q.c src/mbe/mbe_synth.c src/mbe/mbe_tab.c src/mbe/golay.c src/mbe/imbe_enc.c src/mbe/imbe_tab.c src/mbe/imbe_dec.c src/inbox.c src/msgkeep.c
+SRC     = src/start.S src/irq.S src/mini.c src/main.c src/led.c src/missed.c src/fleetcheck.c src/boot.c src/board.c src/lcd.c src/keys.c src/gfx.c $(UI_SRC) src/gps.c src/geo.c src/region.c src/bandplan.c src/tonefind.c src/rf.c src/radio.c src/ssdv.c src/rs8.c src/chans.c src/chmode.c src/track.c src/flash.c src/cal.c src/c7000.c src/settings.c src/repeaters.c src/contacts.c src/waypts.c src/aprs.c src/afsk.c src/ax25.c src/fx25.c src/il2p.c src/aprs_fmt.c src/pocsag.c src/flex.c src/same.c src/sstv.c src/sstvtx.c src/sats.c src/sgp4.c src/fmath.c src/codec.c src/ambe.c src/dmr.c src/farm.c src/voice.c src/fsk4.c src/nxdn.c src/p25.c src/p25fec.c src/p25tx.c src/phy.c src/nxdnfec.c src/nxdntx.c src/analog.c src/dpmr.c src/ysf.c src/ysf_gps.c src/ysftx.c src/conceal.c src/wxtext.c src/crypt.c src/iddb.c src/net.c src/port.c src/pcread.c src/hotspot.c src/rf/dmrFec.c src/rf/dmr_lc.c src/rf/dmrDataFrame.c src/t3.c src/m17.c src/dstar.c src/c2/codec2_fixed_3200.c src/c2/codec2_hifi_3200_dec.c src/c2/pack.c src/mbe/mbe2400.c src/mbe/mbe2400_frame.c src/mbe/mbe2400_tab.c src/mbe/mbe_dsp.c src/mbe/mbe_est.c src/mbe/mbe_q.c src/mbe/mbe_synth.c src/mbe/mbe_tab.c src/mbe/golay.c src/mbe/imbe_enc.c src/mbe/imbe_tab.c src/mbe/imbe_dec.c src/inbox.c src/msgkeep.c
 IMBE    = $(wildcard src/imbe/*.c)
 # EA7JRS: the signal path built for speed (-O2) and the rest for size (-Os). The demodulators, the FEC and the
 # vocoders run all the time in the digital modes (Radio check's DSP %: half the CPU on P25), and the flash has room
@@ -60,7 +60,7 @@ build/wavex-dm32-baofeng.bin: build/wavex-dm32.bin
 	open('$@','wb').write(bytes(h)+open('$<','rb').read())"
 
 sim: | build
-	gcc $(EXTRA) $(SIM_FLAGS) -Isrc -o "$(SIM_OUT)" sim/sim.c sim/sim_hw.c src/missed.c src/fleetcheck.c src/rds.c src/gfx.c $(UI_SRC) src/gps.c src/geo.c src/region.c src/bandplan.c src/tonefind.c src/radio.c src/farm.c src/ssdv.c src/rs8.c src/chans.c src/chmode.c src/track.c src/settings.c src/repeaters.c src/contacts.c src/waypts.c src/aprs.c src/m17meta.c src/afsk.c src/ax25.c src/fx25.c src/il2p.c src/aprs_fmt.c src/pocsag.c src/flex.c src/same.c src/sstv.c src/sstvtx.c src/sats.c src/sgp4.c src/fmath.c src/mini.c src/analog.c src/wxtext.c src/crypt.c src/t3.c src/boot.c src/iddb.c src/pcread.c src/inbox.c
+	gcc $(EXTRA) $(SIM_FLAGS) -Isrc -o "$(SIM_OUT)" sim/sim.c sim/sim_hw.c src/missed.c src/fleetcheck.c src/gfx.c $(UI_SRC) src/gps.c src/geo.c src/region.c src/bandplan.c src/tonefind.c src/radio.c src/farm.c src/ssdv.c src/rs8.c src/chans.c src/chmode.c src/track.c src/settings.c src/repeaters.c src/contacts.c src/waypts.c src/aprs.c src/m17meta.c src/afsk.c src/ax25.c src/fx25.c src/il2p.c src/aprs_fmt.c src/pocsag.c src/flex.c src/same.c src/sstv.c src/sstvtx.c src/sats.c src/sgp4.c src/fmath.c src/mini.c src/analog.c src/wxtext.c src/crypt.c src/t3.c src/boot.c src/iddb.c src/pcread.c src/inbox.c
 
 ui-sources:
 	@echo $(UI_SRC)
@@ -74,6 +74,11 @@ tnccd: | build
 test: sim
 	# 1.8 (#241): dual watch looks, the tone finder's channel, squelch per side; a waypoint at latitude -0.00001
 	sh tests/sides241_test.sh
+	sh tests/no_broadcast_test.sh
+	# 1.8-homestead5: Base Command Center
+	gcc -O1 -ffunction-sections -fdata-sections -Wl,--gc-sections -Isrc -o build/homestead19g_test tests/homestead19g_test.c src/farm.c src/crypt.c src/geo.c src/fmath.c tests/homestead/fleet_contacts_stub.c -lm
+	./build/homestead19g_test
+	sh tests/homestead19g_ui_test.sh
 	# 1.8 test10 (wavex-uv32 #203): what the radio may send by itself on a DMR channel
 	sh tests/selftx_test.sh
 	# 1.8-homestead4: Missed-Call Badge, GPS Truth Check and Fleet Settings Check
@@ -129,6 +134,7 @@ test: sim
 	./build/rds_test
 	gcc -O2 -Wall -Wextra -Isrc -o build/inbox_test tests/inbox_test.c src/inbox.c
 	./build/inbox_test
+	sh tests/removed_tools_test.sh
 	gcc -O2 -Wall -Wextra -Isrc -o build/same_test tests/same_test.c src/same.c src/mini.c
 	./build/same_test
 	gcc -O2 -Wall -Wextra -Isrc -o build/ssdv_test tests/ssdv_test.c src/ssdv.c src/rs8.c -lm
@@ -163,7 +169,7 @@ test: sim
 	sh tests/contacts_test.sh
 	sh tests/chats_test.sh
 	sh tests/quick_test.sh
-	gcc -O1 -w -Isrc -o build/dmr_host tests/dmr_host.c tests/dmr_host_c7.c
+	gcc -O1 -w -ffunction-sections -fdata-sections -Wl,--gc-sections -Isrc -o build/dmr_host tests/dmr_host.c tests/dmr_host_c7.c src/farm.c src/crypt.c src/geo.c src/fmath.c src/fleetcheck.c src/conceal.c src/contacts.c -lm
 	./build/dmr_host
 	gcc -O1 -w -Isrc -o build/conceal_test tests/conceal_test.c tests/conceal_stubs.c src/conceal.c src/p25.c src/p25fec.c src/ambe.c src/mini.c
 	./build/conceal_test

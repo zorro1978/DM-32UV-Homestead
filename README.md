@@ -11,9 +11,33 @@
 
 > **Built on WaveX.** This project is derived from [uv32-wavex/wavex-dm32](https://github.com/uv32-wavex/wavex-dm32) version 1.8, by the WaveX authors and contributors. It is licensed under the **GNU GPL-3.0**, the same license as upstream. The upstream README is kept as [docs/README-wavex-upstream.md](docs/README-wavex-upstream.md), and the upstream guide is in [docs/GUIDE.md](docs/GUIDE.md). Homestead is **not** an official WaveX release and is not supported by the WaveX project.
 
-Current version: **`1.8-homestead4`** · [![Ko-fi](https://img.shields.io/badge/Ko--fi-Support%20this%20project-FF5E5B?logo=ko-fi&logoColor=white)](https://ko-fi.com/zorro1978)
+Current version: **`1.8-homestead5`** · [![Ko-fi](https://img.shields.io/badge/Ko--fi-Support%20this%20project-FF5E5B?logo=ko-fi&logoColor=white)](https://ko-fi.com/zorro1978)
 
 ![Homestead feature screens](screenshots/field-ui-features.png)
+
+## What's new in homestead5
+
+Changes since 1.8-homestead4.
+
+### Bug fixes
+
+- **Quick Settings shortcut:** If SK2 hold is set to **Quick settings**, holding SK2 on Home now opens Quick Settings. Before, that choice was treated as Encrypt TX. The default for SK2 hold is still **Encrypt TX**.
+- **Screen flicker:** The Farm Tools menu and the Base Command Center no longer blink when you scroll or change the selected radio.
+- **VFO / mode on SK1:** The older VFO / channel mode switch is back as an optional SK1 key assignment, **VFO / mode**. The SK1 default is still **Next zone**.
+
+### Removals
+
+- **FM broadcast radio and RDS removed.** We pulled it to free up room for upcoming features and keep the build comfortably inside its flash area. **FM Radio** is gone from the menu. The old FM radio shortcut does nothing and is labeled **No action**. The default SK2 key is labeled **TX power**. Analog FM voice, NOAA weather, and the digital modes are unchanged.
+
+### Base station
+
+- Entering Base mode opens the original **Base Relay** screen first. Up/Down still picks the relay mode.
+- Key **5** on the Base Relay screen opens the **Fleet Command Center**. The Base Relay screen shows **5: Fleet Command Center**.
+- The Command Center lists each fleet radio with its battery, its distance from the base, and how long ago it was last heard. The bottom line shows the last DMR caller.
+- A NOAA weather alert stays on the Command Center until you press **4** to acknowledge it.
+- On the Command Center, **5** or a short **Back** returns to the Base Relay screen.
+- While a Base page is showing, the screen stays lit, unless EMCON is on.
+- Holding **Back** for 1.5 seconds still asks to exit Base mode.
 
 ## v4 updates (1.8-homestead4)
 
@@ -133,7 +157,7 @@ Takes about 10 minutes. You can't break the radio doing this. The part that lets
 - Baofeng's own firmware file for the DM-32 (a file ending in `.bin`). The installer pulls the digital voice part out of it, because we're not allowed to include that part ourselves.
 
 **Step 1: Download two files**
-From the [Releases page](https://github.com/zorro1978/DM-32UV-Homestead/releases/latest), download `dm32uv-homestead-v1.8-homestead4-installer.html` and `dm32-backup.html`. Save both somewhere easy to find, like your Desktop.
+From the [Releases page](https://github.com/zorro1978/DM-32UV-Homestead/releases/latest), download `dm32uv-homestead-v1.8-homestead5-installer.html` and `dm32-backup.html`. Save both somewhere easy to find, like your Desktop.
 
 **Step 2: Back up your radio (don't skip this)**
 1. Turn the radio on normally and plug in the cable.
@@ -151,8 +175,8 @@ If Baofeng CPS or CHIRP is open, close it. Only one program can use the cable at
 4. When the **green light** comes on, let go. The screen stays dark, and that's normal.
 
 **Step 5: Install**
-1. Double-click `dm32uv-homestead-v1.8-homestead4-installer.html` so it opens in Chrome or Edge.
-2. Under **1. Choose what to install**, keep **WaveX 1.8-homestead4** picked, then choose your Baofeng `.bin` file.
+1. Double-click `dm32uv-homestead-v1.8-homestead5-installer.html` so it opens in Chrome or Edge.
+2. Under **1. Choose what to install**, keep **WaveX 1.8-homestead5** picked, then choose your Baofeng `.bin` file.
 3. Tick the box that says you have a backup. Also tick the red box that says you understand this is beta software.
 4. Click **Connect and install**, then pick your cable from the list.
 5. Wait 1 to 2 minutes. **Don't unplug anything or turn off the radio** until it says it's done.
@@ -172,7 +196,7 @@ Turn the radio off, then back on. That's it. Your channels, contacts and keys ar
 ```sh
 sh tools/build-csky-toolchain.sh          # C-SKY GCC, installs to ~/tc
 make                                      # -> build/wavex-dm32.bin (no codec)
-python3 tools/make_flasher.py 1.8-homestead4   # -> build/wavex-dm32-installer.html
+python3 tools/make_flasher.py 1.8-homestead5   # -> build/wavex-dm32-installer.html
 make sim                                  # desktop simulator
 make test                                 # upstream WaveX tests on the PC
 ```

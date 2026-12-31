@@ -15,7 +15,6 @@
 #include "dmr.h"
 #include "led.h"
 #include "missed.h"
-#include "ui/fm.h"
 #include "ui/farm_view.h"
 #include "port.h"
 #include "version.h"
@@ -177,6 +176,12 @@ static void panel_update_backlight(front_panel_t *panel, int key, uint32_t ms)
 	// 1.8-homestead9: a received signal also wakes the screen when When idle is Dark (as with Dim + signal), and while the
 	// signal is there the idle timer is held, so a long call doesn't go dark and light again (flicker)
 	int emcon = farm_emcon_is_on();
+	// Base status pages remain readable, even when the global idle mode is Dark.
+	// Explicit EMCON overrides this, and other pages keep their chosen timeout.
+	if (!emcon && farm_ui_base_page()) {
+		panel->idle_ms = 0; mc_auto_wake = 0; panel_wake(panel);
+		return;
+	}
 	if (emcon) limit = 5000u;
 	int wake_rx = emcon ? 0 : (ui_wake_on_signal() || ui_idle_dark());
 	if (rv.rx && wake_rx) { if (!panel->lit) panel_wake(panel); panel->idle_ms = 0; }
@@ -307,7 +312,7 @@ int main(void)
 		msgkeep_tick(dt);
 		int key = panel_scan(&panel);
 		// before the backlight update: a call that arrives on a dark screen counts as missed, though RX then lights it
-		radio_mc_tick(dt, !panel.lit, fm_playing());
+		radio_mc_tick(dt, !panel.lit, 0);	// No broadcast audio to mute missed-call logging.
 		farm_ui_missed_lit(panel.lit);
 		panel_update_backlight(&panel, key, dt);
 		panel_update_leds(&panel, dt);

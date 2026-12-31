@@ -65,7 +65,7 @@ static const char *const v_pin[] = { "Off", "On" };
 static const char *const v_dlevel[] = { "Off", "Auto" };
 static const char *const v_scanres[] = { "Carrier", "5 s", "Stop" };
 static const char *const v_btrim[] = { "0", "+0.1 V", "+0.2 V", "+0.3 V", "-0.3 V", "-0.2 V", "-0.1 V" };
-static const char *const v_sk2[] = { "FM radio", "Flashlight", "Monitor", "Scan", "Call app", "S-meter", "Roam now" };
+static const char *const v_sk2[] = { "TX power", "Flashlight", "Monitor", "Scan", "Call app", "S-meter", "Roam now" };
 static const char *const v_trim[] = { "0", "+1 ppm", "+2 ppm", "+3 ppm", "+4 ppm", "+5 ppm", "-5 ppm", "-4 ppm", "-3 ppm", "-2 ppm", "-1 ppm" };
 static const char *const v_bright[] = { "100%", "75%", "50%", "25%" };
 static const char *const v_dimmode[] = { "Dim", "Dim + signal", "Dark" };
@@ -74,12 +74,12 @@ static const char *const v_scanall[] = { "This zone", "My zones", "All zones" };
 static const char *const v_sleep[] = { "Off", "15 min", "30 min", "1 h", "2 h" };	// 1.7: hours as Auto off writes them
 static const char *const v_track[] = { "Off", "Every 10 s", "Every 30 s", "Every 1 min", "Every 5 min" };
 static const char *const v_satalarm[] = { "Off", "5 min before", "10 min before" };
-static const char *const v_keyact[] = { "Default", "FM radio", "Flashlight", "Monitor", "Scan", "Call app", "S-meter", "VFO / channel", "Next zone",
-	"TX power", "Key lock", "Dual watch", "Text app", "GPS", "Weather", "Find channel", "Quick settings", "Encrypt TX", "Fleet move", "Range HOT/COLD", "EMCON" };	// (16: PR #153)
+static const char *const v_keyact[] = { "Default", "No action", "Flashlight", "Monitor", "Scan", "Call app", "S-meter", "VFO / channel", "Next zone",
+	"TX power", "Key lock", "Dual watch", "Text app", "GPS", "Weather", "Find channel", "Quick settings", "Encrypt TX", "Fleet move", "Range HOT/COLD", "EMCON", "VFO / mode" };	// (16: PR #153)
 // (thiccnugget, PR #204) SK1 hold and SK2 hold only: the same list, plus PTT B (kept last so Quick settings stays 16)
-static const char *const v_holdb[] = { "Default", "FM radio", "Flashlight", "Monitor", "Scan", "Call app", "S-meter", "VFO / channel", "Next zone",
+static const char *const v_holdb[] = { "Default", "No action", "Flashlight", "Monitor", "Scan", "Call app", "S-meter", "VFO / channel", "Next zone",
 	"TX power", "Key lock", "Dual watch", "Text app", "GPS", "Weather", "Find channel", "Quick settings", "Encrypt TX", "Fleet move", "Range HOT/COLD", "EMCON", "PTT B" };
-_Static_assert(sizeof v_keyact / sizeof v_keyact[0] == 21 && sizeof v_holdb / sizeof v_holdb[0] - 1 == ACT_PTTB, "PTT B is the extra SK hold");
+_Static_assert(sizeof v_keyact / sizeof v_keyact[0] - 1 == ACT_SK1_MODE && sizeof v_holdb / sizeof v_holdb[0] - 1 == ACT_PTTB, "PTT B is the extra SK hold");
 const uint32_t callch_hz[] = { 441000000, 446075000, 446500000, 433450000 };
 static const char *const v_apo[] = { "Off", "30 min", "1 h", "2 h", "4 h" };
 // Time zones by name, with daylight saving worked out from the date (US and European rules)
@@ -221,7 +221,7 @@ static setting_t settings[NSET] = {
 	[SET_TRACK] = { "GPS track", IC_GPS, C_BLUE, 5, v_track, 0 },
 	[SET_SATALARM] = { "Pass alarm", IC_SAT, C_ORANGE, 3, v_satalarm, 0 },
 	[SET_TALIAS] = { "Send alias", IC_CONTACTS, C_GREEN, 2, v_onoff, 0 },
-	[SET_SK1K] = { "SK1 key", IC_RADIO, C_BLUE, 18, v_keyact, 8 },	// Homestead build 8: Next zone
+	[SET_SK1K] = { "SK1 key", IC_RADIO, C_BLUE, (uint8_t)(sizeof v_keyact / sizeof v_keyact[0]), v_keyact, 8 },	// Homestead build 8: Next zone
 	[SET_SK1L] = { "SK1 hold", IC_RADIO, C_TEAL, (uint8_t)(sizeof v_holdb / sizeof v_holdb[0]), v_holdb, 11 },	// Homestead build 8: Dual watch
 	[SET_SK2L] = { "SK2 hold", IC_RADIO, C_TEAL, (uint8_t)(sizeof v_holdb / sizeof v_holdb[0]), v_holdb, 17 },	// Homestead build 8: Encrypt TX (was 16, Quick settings)
 	[SET_P1L] = { "P1 hold", IC_RADIO, C_PURPLE, 18, v_keyact, 11 },	// Homestead build 7: Dual watch

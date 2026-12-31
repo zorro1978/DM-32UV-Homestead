@@ -19,3 +19,7 @@ int farm_ui_missed_active(void);
 void farm_ui_missed_lit(int lit);
 int farm_ui_missed_is_dark(void);
 void farm_ui_missed_badge(char *out);	// for UI verification harness
+
+// homestead5: 0 outside active Base pages, 1 Command, 2 detail, 3 original Relay.
+int farm_ui_base_page(void);
+int farm_ui_command_wx_pending(void);

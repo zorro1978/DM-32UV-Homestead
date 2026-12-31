@@ -15,7 +15,6 @@
 #include "dpmr.h"
 #include "draw.h"
 #include "dstar.h"
-#include "fm.h"
 #include "fonts.h"
 #include "format.h"
 #include "geo.h"
@@ -317,10 +316,9 @@ static void side_band(int sb, const ui_home_entry_t *entry)
 		int k = (int)strlen(entry->frequency);
 		for (int i = 0; i < 7; i++) { if (i == (entry->wide ? 4 : 3)) *p++ = '.'; *p++ = i < k ? entry->frequency[i] : '-'; }
 		*p = 0;
-	} else if (b.vfo_here && !(onrx && fm_playing())) {
+	} else if (b.vfo_here) {
 		put_freq(b.n, hz, 5);
-	} else if (onrx && fm_playing()) put_s(b.n, "FM RADIO ON");
-	else put_s(b.n, onrx ? rv.name : rv.b_name);
+	} else put_s(b.n, onrx ? rv.name : rv.b_name);
 	// meter level and call info of the side on the receiver
 	if (onrx) {
 		b.level = rv.tx ? (mic_seg >= 0 ? mic_seg : 5 + 5 * radio_power_now()) : rv.blocked ? 0 : rv.level;	// 1.8-homestead: the TX bar shows the power really sent

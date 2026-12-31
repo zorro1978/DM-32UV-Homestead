@@ -14,14 +14,14 @@ extern color_t ui_line[SAFE_W];	// Homestead build 5: shared line buffer (home.c
 // Homestead build 2: the phone-style icon grid is replaced by a stock Baofeng DM-32UV style numbered list menu:
 // header "Menu ... n/N", numbered rows, the selected row a flat cyan bar, softkeys "Select" / "Back" at the bottom.
 // The apps[] order is kept (the website builder's hide mask "WXAPPS" uses bit i for apps[i]); menu_order[] gives the
-// order on the menu. GAMES is left out.
+// order on the menu. GAMES is left out. The former broadcast FM slot is reserved (do not renumber).
 typedef struct { const char *name; uint8_t icon; color_t color; uint8_t id; } app_t;
 static const app_t apps[] = {
 	{ "DIGITAL", IC_P25, C_PURPLE, A_DV }, { "SCOPE", IC_SCOPE, C_GREEN, A_SCOPE }, { "SCAN", IC_SCAN, C_RED, A_SCAN },
 	{ "CONTACTS", IC_CONTACTS, C_BLUE, A_CONTACTS }, { "ZONES", IC_ZONES, C_TEAL, A_ZONES },
 	{ "CHANNELS", IC_CHANNELS, C_GREEN, A_CHANNELS }, { "RECENT", IC_RECENT, C_ORANGE, A_RECENT },
 	{ "APRS", IC_APRS, C_GREEN, A_APRS }, { "SAT", IC_SAT, C_ORANGE, A_SAT },
-	{ "WEATHER", IC_WEATHER, C_CYAN, A_WEATHER }, { "REPEATERS", IC_REPEAT, C_TEAL, A_REPEAT }, { "FM", IC_FM, C_PINK, A_FM },
+	{ "WEATHER", IC_WEATHER, C_CYAN, A_WEATHER }, { "REPEATERS", IC_REPEAT, C_TEAL, A_REPEAT }, { 0, 0, 0, A_FM },
 	{ "PAGER", IC_PAGER, C_PURPLE, A_PAGER }, { "DUAL", IC_DUAL, C_ORANGE, A_DUAL }, { "CLOCK", IC_RECENT, C_BLUE, A_CLOCK },
 	{ "SIGNALS", IC_PAGER, C_ORANGE, A_SIGNALS }, { "HUNT", IC_SCAN, C_RED, A_HUNT }, { "TOOLS", IC_TOOLS, C_GRAY, A_TOOLS }, { "GPS", IC_GPS, C_BLUE, A_GPS }, { "CB", IC_RADIO, C_ORANGE, A_CB },
 	{ "IMAGES", IC_IMAGE, C_TEAL, A_IMAGES },
@@ -50,7 +50,7 @@ static const menu_t menu_order[] = {
 	// WaveX extras, same style
 	{ M_APP, A_CHANNELS, "Channel", I_CHAN }, { M_APP, A_DUAL, "Dual Watch", I_DUAL }, { M_APP, A_DV, "Digital / DMR", I_DIGI },
 	{ M_CALL, 0, "Call", I_CALL }, { M_TEXT, 0, "Text", I_TEXT }, { M_APP, A_WEATHER, "Weather (NOAA)", I_WX },
-	{ M_APP, A_FM, "FM Radio", I_FM }, { M_APP, A_CB, "CB", I_CB }, { M_APP, A_SCOPE, "Scope", I_SCOPE },
+	{ M_APP, A_CB, "CB", I_CB }, { M_APP, A_SCOPE, "Scope", I_SCOPE },
 	{ M_APP, A_APRS, "APRS", I_APRS }, { M_APP, A_SAT, "Satellites", I_SAT }, { M_APP, A_PAGER, "Pager", I_PAGE },
 	{ M_APP, A_CLOCK, "Clock", I_CLOCK }, { M_APP, A_SIGNALS, "Signals", I_SIG }, { M_APP, A_HUNT, "Hunt", I_HUNT },
 	{ M_APP, A_IMAGES, "Images", I_IMG }, { M_APP, A_TOOLS, "Tools", I_TOOLS },

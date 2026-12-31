@@ -13,7 +13,6 @@
 #include "aprs_app.h"
 #include "clock.h"
 #include "diagnostics.h"
-#include "fm.h"
 #include "monitors.h"
 #include "navigation.h"
 #include "receiver_tools.h"
@@ -21,7 +20,6 @@
 #include "sweep_tools.h"
 #include "weather_view.h"
 
-static void fm_draw(void) { fm_draw_part(1); }
 static void radio_check_draw(void) { radiochk_draw(1); }
 static void dmr_check_draw(void) { dmrchk_draw(1); }
 static void p25_monitor_draw(void) { p25_draw(1); }
@@ -85,7 +83,6 @@ static const ui_app_view_t views[A_NONE] = {
 	[A_CLOCK] = { clock_draw, clock_key },
 	[A_DMRCHK] = { dmr_check_draw, dmrchk_key },
 	[A_FCOUNT] = { fcount_draw, fcount_key },
-	[A_FM] = { fm_draw, fm_key },
 	[A_GPS] = { gps_draw, gps_key },
 	[A_HUNT] = { hunt_draw, hunt_key },
 	[A_P25] = { p25_monitor_draw, p25_key },

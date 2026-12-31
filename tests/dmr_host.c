@@ -2,7 +2,7 @@
 // WaveX DM-32 host test: the DMR driver (src/dmr.c) and the modem's color code set-up (src/c7000.c) on the PC, against
 // a model of the registers they touch and of the interrupts they get. No radio and no chip: it checks the driver's own
 // logic (what it writes, in which order, and when it gives up or starts again), not what the HR_C7000 makes of it.
-//   gcc -O1 -w -Isrc -o build/dmr_host tests/dmr_host.c tests/dmr_host_c7.c && ./build/dmr_host
+// Build and execute via the Makefile test target (real Farm, crypto, and concealment code).
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -15,6 +15,8 @@ volatile uint32_t *host_reg(uint32_t a);
 #define REG(a) (*host_reg((uint32_t)(a)))
 #define key_t wx_key_t		// (the driver's own name; the PC's headers have a type called that)
 #include "../src/dmr.c"
+#include "../src/settings.h"
+#include "../src/gps.h"
 
 // ---- the registers: the modem's (0x11000000), the timers' (0x14000000); everything else one spare word. The
 // request registers clear as the chip's do: a write to SYS_INTERP_CLEAR (0x3A0) takes its bits out of the list
@@ -101,15 +103,16 @@ void codec_decode(const uint8_t bits[49], int16_t pcm[CODEC_FRAME]) { (void)bits
 void codec_encode(const int16_t pcm[CODEC_FRAME], uint8_t bits[49]) { (void)pcm; memset(bits, 0, 49); }
 int ambe_decode(const uint8_t *in9, uint8_t *bits49) { (void)in9; memset(bits49, 0, 49); return 0; }
 void ambe_encode(const uint8_t *bits49, uint8_t *out9) { (void)bits49; memset(out9, 0, 9); }
-int crypt_tx_on(void) { return 0; }
-void crypt_rx_call(int p) { (void)p; }
-void crypt_rx_new(int p) { (void)p; }
-void crypt_rx_pi(const volatile uint8_t *pi) { (void)pi; }
-void crypt_rx_burst_a(uint32_t ms) { (void)ms; }
-int crypt_rx_frame(uint8_t bits[49], int burst, int f) { (void)bits; (void)burst; (void)f; return 1; }
-uint8_t crypt_tx_begin(uint32_t seed, uint8_t pi[10], uint32_t dst) { (void)seed; (void)pi; (void)dst; return 0; }
-void crypt_tx_frame(uint8_t bits[49], int sf, int fi) { (void)bits; (void)sf; (void)fi; }
-void crypt_tx_late(uint8_t *f27, int sf, int vi) { (void)f27; (void)sf; (void)vi; }
+// Board storage and codec boundaries only; link the actual farm and crypto code.
+saved_t saved;
+gps_t gps;
+static uint8_t host_flash[4096];
+uint32_t settings_seq(void) { return 1; }
+void settings_dirty(void) {}
+int flash_read(uint32_t addr, void *buf, uint32_t n) { (void)addr; if (n > sizeof host_flash) return 0; memcpy(buf,host_flash,n); return 1; }
+int flash_save(uint32_t addr, const void *buf, uint32_t n) { (void)addr; if (n > sizeof host_flash) return 0; memcpy(host_flash,buf,n); return 1; }
+int codec_ready(void) { return 1; }
+int ambe_decode_e0(const uint8_t *in9, uint8_t *bits49, int *e0) { (void)in9; memset(bits49,0,49); if(e0) *e0=0; return 0; }
 void t3_rx(int dtype, const volatile uint8_t *b, int crc_ok, int slot) { (void)dtype; (void)b; (void)crc_ok; (void)slot; }
 void voice_init(void) {}
 int voice_room(void) { return 1; }
@@ -668,6 +671,7 @@ static void test_data_hold(uint32_t t0)
 
 int main(void)
 {
+	memset(host_flash, 0xff, sizeof host_flash);
 	// the buffers the driver reaches by address: TX / RX RAM and the voice RAM (0x16000000), the mic's samples (0x18000000)
 	if (mmap((void *)0x16000000u, 0x2000, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0) != (void *)0x16000000u ||
 	    mmap((void *)0x18000000u, 0x2000, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0) != (void *)0x18000000u) { printf("no memory at the modem's addresses\n"); return 2; }

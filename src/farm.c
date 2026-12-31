@@ -886,11 +886,63 @@ typedef struct {
 
 static bc_radio_t bc_tab[FARM_BC_RADIOS];
 
-void farm_bc_clear(void) { memset(bc_tab, 0, sizeof bc_tab); }
+// Last reported position for each configured fleet member. Keep only one in RAM;
+// generic breadcrumb eviction must not discard the other fleet members' reports.
+typedef struct {
+	int32_t lat, lon;
+	uint32_t t_ms, metres;
+	uint8_t valid;
+} cmd_position_t;
+static cmd_position_t cmd_positions[FARM_FLEET_N];
+static int32_t cmd_base_lat, cmd_base_lon;
+static uint8_t cmd_base_valid;
+
+void farm_bc_clear(void)
+{
+	memset(bc_tab, 0, sizeof bc_tab);
+	memset(cmd_positions, 0, sizeof cmd_positions);
+	cmd_base_valid = 0;
+}
+
+int farm_cmd_origin(int gps_ok, int32_t *lat, int32_t *lon)
+{
+	if (!lat || !lon) return FARM_CMD_NO_ORIGIN;
+	if (gps_ok && *lat >= -9000000 && *lat <= 9000000 &&
+	    *lon >= -18000000 && *lon <= 18000000 && (*lat || *lon))
+		return FARM_CMD_GPS_ORIGIN;
+	return farm_fixed_pos_apply(0, lat, lon) ? FARM_CMD_HOME_ORIGIN : FARM_CMD_NO_ORIGIN;
+}
+
+int farm_cmd_position(int slot, int origin, int32_t base_lat, int32_t base_lon,
+                      uint32_t now_ms, farm_cmd_pos_t *out)
+{
+	if (!out) return 0;
+	out->metres = FARM_CMD_DIST_UNKNOWN;
+	out->age_ms = 0;
+	if (slot < 0 || slot >= FARM_FLEET_N || !cmd_positions[slot].valid ||
+	    !farm_fleet_is_trusted(farm_fleet_slot_id(slot))) return 0;
+	cmd_position_t *cp = &cmd_positions[slot];
+	out->age_ms = now_ms - cp->t_ms;
+	if (!origin) return 1;
+	if (!cmd_base_valid || cmd_base_lat != base_lat || cmd_base_lon != base_lon) {
+		cmd_base_valid = 1; cmd_base_lat = base_lat; cmd_base_lon = base_lon;
+		for (int i = 0; i < FARM_FLEET_N; i++) cmd_positions[i].metres = FARM_CMD_DIST_UNKNOWN;
+	}
+	if (cp->metres == FARM_CMD_DIST_UNKNOWN)
+		cp->metres = geo_metres_e5(base_lat, base_lon, cp->lat, cp->lon);
+	out->metres = cp->metres;
+	return 1;
+}
 
 void farm_bc_record(uint32_t id, int32_t lat_e5, int32_t lon_e5, int rssi_dbm, uint32_t now_ms)
 {
 	if (!id || lat_e5 < -9000000 || lat_e5 > 9000000 || lon_e5 < -18000000 || lon_e5 > 18000000 || (!lat_e5 && !lon_e5)) return;
+	int ci = farm_fleet_is_member(id);
+	if (ci >= 0 && farm_fleet_is_trusted(id)) {
+		cmd_position_t *cp = &cmd_positions[ci];
+		if (!cp->valid || cp->lat != lat_e5 || cp->lon != lon_e5) cp->metres = FARM_CMD_DIST_UNKNOWN;
+		cp->lat = lat_e5; cp->lon = lon_e5; cp->t_ms = now_ms; cp->valid = 1;
+	}
 	int slot = -1, free_i = -1, oldest_i = 0;
 	uint32_t oldest_t = 0xFFFFFFFFu;
 	for (int i = 0; i < FARM_BC_RADIOS; i++) {

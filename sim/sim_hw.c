@@ -42,16 +42,6 @@ void rf_peek_mute(int on) { (void)on; }
 int rf_level(void) { return fake(at); }
 void rf_quick_tune(uint32_t hz) { at = hz; }
 uint16_t rf_reg(uint8_t r) { return 0; }
-int bcast_probe(void) { return 0x5804; }
-int bcast_on(uint32_t khz) { return 1; }
-void bcast_off(void) {}
-void bcast_tune(uint32_t khz) {} void bcast_af_tune(uint32_t khz) {} void bcast_deemph50(int on50) {} int bcast_rssi(void) { return 42; }
-void bcast_seek(int up) {}
-void bcast_volume(int v) {}
-const char *bcast_call(void) { return "WXFM"; } uint16_t bcast_pi(void) { return 0xB205; }
-int bcast_rds(const char **ps, const char **rt) { *ps = "WXFM"; *rt = "Demo station"; return 0; }
-void bcast_rds_counts(uint16_t *g, uint16_t *c) { *g = 120; *c = 118; }
-int bcast_status(uint32_t *khz, int *rssi, int *stereo, int *done) { *rssi = 42; *stereo = 1; *done = 0; return 1; }
 uint32_t flash_id(void) { return 0xEF4018; }
 // the user's own backup stands in for the data flash (its codeplug)
 int flash_read(uint32_t addr, void *buf, uint32_t len)
@@ -222,7 +212,12 @@ void dmr_start(uint32_t hz, int cc, int ts) { sim_dmr = 1; at = hz;	/* EA7JRS: t
 	dmr_call.seq++; }
 void dmr_stop(void) { sim_dmr = 0; }
 int dmr_active(void) { return sim_dmr; }
-uint32_t dmr_mic_loud_age_ms(void) { return 0xFFFFFFFFu; }	// 1.8-homestead19d (stuck-PTT detector; no mic in the simulator)
+uint32_t dmr_mic_loud_age_ms(void) {
+#ifndef WASM
+	if (getenv("SIM_MIC") && atoi(getenv("SIM_MIC")) >= 400) return 0;
+#endif
+	return 0xFFFFFFFFu;
+}	// 1.8-homestead19d (stuck-PTT detector; no mic in the simulator)
 void dmr_mic_loud_reset(void) {}
 static int sim_dmrtx;
 uint32_t sim_gw_dst; int sim_gw_grp;	// APRS+: the last destination sent (gateway tests)

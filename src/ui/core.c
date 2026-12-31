@@ -22,7 +22,6 @@
 #include "clock.h"
 #include "draw.h"
 #include "diagnostics.h"
-#include "fm.h"
 #include "ssdv_app.h"
 #include "sweep_tools.h"
 #include "support_tools.h"
@@ -43,7 +42,6 @@
 #include "tick.h"
 #include "home.h"
 #include "track.h"
-#include "fmpre.h"
 #include "chans.h"
 #include "chmode.h"		// 1.7: each mode's channel settings (Quick settings: chm_has_tg)
 #include "gfx.h"
@@ -268,7 +266,7 @@ static int light_home;
 static void key_action(int a)
 {
 	switch (a) {
-	case 1: fm_button(); return;
+	case 1: return;	// Reserved former broadcast-FM shortcut (No action).
 	case 2: light_home = screen == S_HOME; open_app(A_LIGHT); return;
 	case 3: radio_monitor(!radio_monitoring()); toast(radio_monitoring() ? "Monitor on" : "Monitor off"); if (screen == S_HOME) home_pills(); return;
 	case 4: if (screen != S_HOME) { screen = S_HOME; home_draw(); } radio_scan(!radio_scanning()); home_live(); return;
@@ -295,6 +293,7 @@ static void key_action(int a)
 	case 14: open_app(A_WEATHER); return;
 	case 15: open_app(A_FIND); return;
 	case 16: quick_open(); return;	// (PR #153)
+	case ACT_SK1_MODE: mode_button(); return;
 	case 17: {
 		int lk = radio_chan_enc_lock();
 		if (lk == CH_ENC_FORCE_AES) { toast("ENC LOCKED: AES"); return; }
@@ -381,10 +380,15 @@ static void keys11_tick(uint32_t ms)
 			int ls = long_setting(pend_key); pend_fired = 1;
 			if (pend_key == K_OK) { if (screen == S_HOME) farm_ui_open_missed(1); return; }
 			if ((pend_key == K_SK1 || pend_key == K_SK2) && ls >= 0 && ui_setting(ls)->v == ACT_PTTB) pttb_begin();	// (PR #204)
-			// Homestead build 8: side keys held on home: top = Dual watch, bottom = Encrypt TX, also when the saved setting is
-			// still the old default (SK1 hold Default 0, SK2 hold Quick settings 16)
-			else if (pend_key == K_SK1 && screen == S_HOME && !ui_setting(SET_SK1L)->v) key_action(11);
-			else if (pend_key == K_SK2 && screen == S_HOME && (ui_setting(SET_SK2L)->v == 0 || ui_setting(SET_SK2L)->v == 16 || ui_setting(SET_SK2L)->v == 17)) key_action(17);
+			// Homestead build 8: side keys held on home: top = Dual watch, bottom = Encrypt TX, also when the saved setting is Default (0). Honor the explicit Quick settings choice (16).
+			else if (pend_key == K_SK1 && screen == S_HOME && !ui_setting(SET_SK1L)->v) {
+				if (ui_setting(SET_SK1K)->v == ACT_SK1_MODE) {
+					if (radio_is_vfo()) { if (rv.scan) radio_scan(0); to_channels(); home_draw(); if (!radio_is_vfo()) ch_note(); }
+					else if (radio_zone_ch_jump()) { home_draw(); ch_note(); }
+					else mode_button();
+				} else key_action(11);
+			}
+			else if (pend_key == K_SK2 && screen == S_HOME && (ui_setting(SET_SK2L)->v == 0 || ui_setting(SET_SK2L)->v == 17)) key_action(17);
 			else if (ls >= 0 && ui_setting(ls)->v) {
 				// Homestead build 8: the new side-key hold defaults are for home only; elsewhere SK1 hold Default and SK2 hold
 				// Quick settings act as before
@@ -434,7 +438,8 @@ void ui_prepare_call_interrupt(void)
 
 void open_app(ui_app_t id)
 {
-	fm_reset_view(); msgs_reset_origin();	// (EA7JRS: MESSAGES sets it again after)
+	if (id == A_FM) return;	// Former broadcast app ID is reserved for backward compatibility.
+	msgs_reset_origin();	// (EA7JRS: MESSAGES sets it again after)
 	if (screen == S_APP && app_id == A_GW && id != A_GW) gw_leave();
 	if (screen == S_APP && app_id == A_SSDV && id != A_SSDV) ssdv_leave();
 	if (screen == S_APP && app_id == A_SSTV && id != A_SSTV) { radio_decoders(0); sstv_leave(); }	// (EA7JRS)
@@ -481,7 +486,7 @@ static void sk2_action(void)		// Settings > SK2 key
 	case 4: open_app(A_CALL); return;
 	case 5: open_app(A_SMETER); return;
 	case 6: toast(radio_roam_now() ? "Looking for a repeater" : "Roaming: on a DMR repeater channel"); return;	// EA7JRS (#66)
-	default: fm_button(); return;
+	default: if (screen == S_HOME) key_action(9); return;	// Default: TX power on Home, no action in apps.
 	}
 }
 void ui_leave_app(void)
@@ -514,7 +519,6 @@ static void app_key(int k)
 		return;
 	}
 	if (k == K_SK2) { sk2_action(); return; }
-	if (k == K_BACK && app_id == A_FM && fm_back()) return;
 	if (k == K_BACK && app_id == A_P25 && p25_back()) return;
 	if (k == K_BACK && app_id == A_INBOX && inbox_back()) return;	// EA7JRS
 	if (k == K_BACK && app_id == A_CHATS && chats_back()) return;
@@ -556,7 +560,6 @@ void ui_init(void)
 	waypts_load();			// 1.7: your waypoints (the three of 1.6 come over once)
 	{ extern void msgkeep_load(void) __attribute__((weak)); if (msgkeep_load) msgkeep_load(); }	// 1.8: the messages kept over power-off (radio only)
 	sats_init();
-	fm_init();
 	{ uint32_t sys[4]; int n = 0;			// P25 trunking: the systems to scan
 	  for (int i = 0; i < 4; i++) { uint32_t h = 0; for (int b = 0; b < 4; b++) h = h << 8 | saved.x[4 + 4 * i + b]; if (h) sys[n++] = h; }
 	  radio_trunk_systems(sys, n); }
@@ -610,14 +613,12 @@ static void pttb_begin(void)
 	if ((screen == S_PIN && pin_requires_unlock()) || rv.tx || pttb_hold) return;
 	radio_wake();
 	if (side_b_now()) {
-		if (fm_playing()) fm_toggle();
 		scope_off_for_tx();
 		ok = radio_ptt(1);
 	} else if (saved.x[140] != 0xB1) {
 		toast("Side B is not set");
 		return;
 	} else {
-		if (fm_playing()) fm_toggle();
 		scope_off_for_tx();
 		ok = radio_ptt_other(1);
 	}
@@ -646,7 +647,6 @@ void ui_ptt(int down)
 	if (screen == S_PIN && pin_requires_unlock()) return;		// locked until the PIN
 	if (latch_on()) { if (!down) return; down = !rv.tx; }
 	if (down) {
-		if (fm_playing()) fm_toggle();		// broadcast FM pauses for a transmission
 		scope_off_for_tx();
 		if (farm_ui_missed_active() && mc_count()) {
 			if (!radio_mc_ptt(mc_get(mc_selected()))) { toast(radio_tx_why()); return; }
@@ -826,7 +826,7 @@ static void home_key(int k)
 		}
 		dual_star_arm(); return;		// * : A/B on release, monitor when held (star_tick)
 	case K_SK1: mode_button(); return;
-	case K_SK2:			// DMR, after a group call: talk back to that talk group (else the FM radio)
+	case K_SK2:			// DMR, after a group call: talk back to that talk group (else SK2 action)
 		if (rv.mode == 1 && dmr_call.dst && dmr_call.group && radio_is_vfo()) {
 			int ts = dmr_call.ts ? dmr_call.ts : ui_setting(SET_TS)->v + 1;
 			radio_set_dmr(1, ui_setting(SET_CC)->v, ts, dmr_call.dst);
@@ -851,8 +851,7 @@ static void home_key(int k)
 }
 
 static uint32_t burst_ms;
-// The channel knob: Up / Down everywhere (the next channel, the VFO by its step, a list's row, a setting), except
-// the FM radio, where it tunes 0.1 MHz a click as P1 / P2 do
+// The channel knob: Up / Down (the next channel, the VFO by its step, a list's row, a setting).
 void ui_knob_n(int n)	// PR #245 (wvunderground): the first click the usual way (lock, dual watch, apps), on the VFO the rest at once
 {
 	int d = n > 0 ? 1 : -1, m = n * d;
@@ -866,8 +865,7 @@ void ui_knob_n(int n)	// PR #245 (wvunderground): the first click the usual way 
 }
 void ui_knob(int dir)
 {
-	if (screen == S_APP && app_id == A_FM) ui_key(dir > 0 ? K_P2 : K_P1);
-	else if (screen == S_APP && app_id == A_SCOPE) ui_key(dir > 0 ? K_HASH : K_STAR);	// the scope's marker
+	if (screen == S_APP && app_id == A_SCOPE) ui_key(dir > 0 ? K_HASH : K_STAR);	// the scope's marker
 	else ui_key(dir > 0 ? K_UP : K_DOWN);
 }
 
@@ -1084,8 +1082,7 @@ void ui_tick_tx_display(uint32_t ms)
 void ui_tick_toast(uint32_t ms)
 {
 	if (!toast_expired(&active_toast, ms)) return;
-	if (screen == S_APP && app_id == A_FM) fm_redraw();
-	else if (screen == S_PIN) pin_part();
+	if (screen == S_PIN) pin_part();
 	else if (screen == S_APP) {
 		if (active_list.hint_y >= 274 && active_list.hint_y < SAFE_H) {	// a list: its line of keys is painted whole again, so not cleared first
 			int hb = active_list.hint_y + f_tiny.h + (active_list.hint_two_lines ? 15 : 0);	// (1.7: a hint can take two lines)
@@ -1274,7 +1271,6 @@ void ui_tick_second(uint32_t ms)
 	missed_call_tick();
 	message_and_monitor_refresh();
 	home_digital_refresh(screen == S_HOME && !home_entry.frequency[0] && !home_entry.channel[0] && !active_toast.remaining_ms);
-	fm_status_refresh();
 	redraw_acc = 0;
 	gps_clock_refresh();
 }
