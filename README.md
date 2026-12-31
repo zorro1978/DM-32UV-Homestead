@@ -35,7 +35,7 @@ Current version: **`1.8-homestead7`** · [![Ko-fi](https://img.shields.io/badge/
 - Get a warning before a handheld's battery dies, and spot battery packs that are wearing out.
 - Keep a searchable log of every call the base hears, with a chart of the busiest hours.
 
-It runs fully offline, with no internet or account needed. It's being tested on my radios now and will be posted here when it's ready. This firmware already includes the radio side.
+It runs fully offline, with no internet or account needed. It's out now: see Homestead Base Station below. This firmware already includes the radio side.
 
 ### New in 1.8-homestead7
 
@@ -45,6 +45,32 @@ It runs fully offline, with no internet or account needed. It's being tested on 
 - **Key guide.** The first Reference page shows what your side and P keys are mapped to right now.
 - **PC geofences.** Up to 4 zones loaded from the PC. The radio chimes and shows "Entered" or "Left" on its own screen only, and nothing is transmitted.
 - **PC link for the Base Station app.** The app can read status, messages, contacts, fleet status and the heard-call list, and send texts. Every command is read-only except texts and geofence uploads, and the PC can't send texts while the radio is in Go Dark mode or stunned.
+
+## Homestead Base Station
+
+A lot of you were interested in the Base Relay capability. It's been working really well on my own fleet, so here's the standalone PC Base Station app.
+
+Plug your base DM-32UV into a Windows 10 or 11 PC with the K-plug cable, open the app and connect. From the PC you can:
+
+- See your whole fleet at a glance, with each radio's battery, signal, last-heard time and GPS position on a map.
+- Read and send DMR text messages and browse contacts.
+- Draw geofence zones on a map and push them to your handhelds, which chime when someone enters or leaves.
+- Build a coverage map of your property from your own radios' signal reports, so you can find dead spots and check whether moving an antenna actually helped.
+- Get a warning before a handheld's battery dies, and spot battery packs that are wearing out.
+- Keep a searchable log of every call the base hears, with a chart of the busiest hours.
+
+It runs fully offline, with no internet or account needed. For every feature, the base radio needs DM-32UV-Homestead firmware 1.8-homestead7 or newer. On stock WaveX 1.8 you still get status and messages, and the app hides the screens your firmware doesn't support.
+
+A few limits, so you know what you're looking at:
+- The coverage map shows what the base heard from the handhelds, not what the handhelds heard from the base.
+- Battery percentage is estimated from the pack voltage.
+- The radio itself remembers its last 32 calls. The app keeps up to 2,000 and can export them.
+
+[**Download Homestead Base Station 1.0 (exe)**](https://github.com/zorro1978/DM-32UV-Homestead/releases/download/base-v1.0/Homestead-Base-Station-1.0.exe) | [**Download the HTML app**](https://github.com/zorro1978/DM-32UV-Homestead/releases/download/base-v1.0/Homestead-Base-Station-1.0.html) | [**Download the ZIP**](https://github.com/zorro1978/DM-32UV-Homestead/releases/download/base-v1.0/Homestead-Base-Station-1.0.zip)
+
+The exe isn't code-signed, so if Windows SmartScreen warns you, choose More info, then Run anyway. You can also open the HTML file directly in Edge or Chrome.
+
+The app is GPL-3.0, same as the firmware. Homestead is built on WaveX 1.8 and is not an official WaveX release.
 
 ## What's new in homestead6
 
