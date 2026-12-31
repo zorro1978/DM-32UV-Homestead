@@ -3,6 +3,7 @@
 #include <stdint.h>
 
 void settings_draw(void);
+void settings_reset_tick(uint32_t ms,int key);
 void settings_key(int key);
 void settings_reset_view(void);
 void quick_open(void);

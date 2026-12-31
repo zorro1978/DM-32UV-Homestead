@@ -338,7 +338,7 @@ static void key_action(int a)
 	}
 	}
 }
-static int pend_key, pend_fired, k11_bypass;
+static int pend_key, pend_fired, k11_bypass, pend_farm_help, pend_farm_cancel;
 static uint32_t pend_ms;
 static int long_setting(int k)
 {
@@ -348,10 +348,43 @@ static int long_setting(int k)
 	return k == K_P1 ? SET_P1L : k == K_P2 ? SET_P2L : -1;
 }
 static void ui_key2(int k);
+/* Scoped gesture handlers; the existing Home and other shortcut timers
+ * retain their behavior. A held menu OK never falls through to selection. */
+static int farm_menu_ok_scope(void)
+{
+	return screen == S_APP && app_id == A_FARM && !rv.tx && farm_ui_help_pending();
+}
+static int farm_menu_ok_begin(int k)
+{
+	if ((k != K_OK && k != K_BACK) || !farm_menu_ok_scope()) return 0;
+	pend_key = k; pend_fired = 0; pend_ms = 0; pend_farm_help = 1; pend_farm_cancel = 0; return 1;
+}
+static int farm_menu_ok_tick(uint32_t ms)
+{
+	if (!pend_farm_help) return 0;
+	if (!farm_menu_ok_scope()) { pend_fired = 1; pend_farm_cancel = 1; }
+	if (raw_key == pend_key) {
+		uint32_t limit = pend_key == K_BACK ? 1500 : 700;
+		if (!pend_fired) {
+			if (ms >= limit - pend_ms) {
+				pend_fired = 1;
+				if (pend_key == K_OK && farm_menu_ok_scope()) farm_ui_help_hold();
+			} else pend_ms += ms;
+		}
+		return 1;
+	}
+	int k=pend_key, scoped=raw_key==K_NONE&&!pend_farm_cancel&&farm_menu_ok_scope();
+	int short_key=scoped&&!pend_fired, long_back=scoped&&pend_fired&&k==K_BACK;
+	pend_farm_help = 0; pend_key = 0;
+	if (long_back) ui_open_home(); // On release: do not trigger Home's held-Back lock.
+	else if (short_key) { k11_bypass = 1; ui_key2(k); k11_bypass = 0; }
+	return 1;
+}
 static int keys11_key(int k)		// 1: this key is handled (or waits to see whether it is held)
 {
 	if (k11_bypass) return 0;
-	if (pend_key) return k == pend_key;	// its auto-repeat while held
+	if (pend_key) return pend_farm_help || k == pend_key;	// its auto-repeat while held
+	if (farm_menu_ok_begin(k)) return 1;
 	// 1.8-homestead19e: hold OK on Home opens Missed Calls while there are any; a short press is still the menu
 	if (k == K_OK && screen == S_HOME && mc_count() && !home_entry.frequency[0] && !home_entry.channel[0]) {
 		pend_key = k; pend_fired = 0; pend_ms = 0; return 1;
@@ -374,6 +407,7 @@ static void pttb_end(void);
 static void keys11_tick(uint32_t ms)
 {
 	if (!pend_key) return;
+	if (farm_menu_ok_tick(ms)) return;
 	if (raw_key == pend_key) {
 		pend_ms += ms;
 		if (pend_ms >= 700 && !pend_fired) {
@@ -976,7 +1010,7 @@ void ui_tick_input_and_inbox(uint32_t ms)
 	nument_tick();
 	{ static uint8_t once; if (!once) { once = 1; if (saved.x[136] == 1) radio_dual(1); } }	// 1.3: dual watch as it was at power-off
 	msgs_publish_clock(ms);
-	keys11_tick(ms); dual_star_tick(ms, raw_key); gw_tick(ms); contacts_tick(ms); ssdv_tick(); ui_name_entry_tick(ms); channel_delete_elapsed(ms); trackapp_elapsed(ms); if (skip_ms < 999999) skip_ms += ms;
+	keys11_tick(ms); if(screen==S_SETTINGS)settings_reset_tick(ms,raw_key); dual_star_tick(ms, raw_key); gw_tick(ms); contacts_tick(ms); ssdv_tick(); ui_name_entry_tick(ms); channel_delete_elapsed(ms); trackapp_elapsed(ms); if (skip_ms < 999999) skip_ms += ms;
 	weather_tick(ms); weather_alert_tick(ms); sleep11_tick(ms); pass_alarm_tick(ms);
 }
 

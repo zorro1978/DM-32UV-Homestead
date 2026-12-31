@@ -66,7 +66,11 @@ static const int8_t grp_rows[][20] = {
 };
 #define NGRP 9
 // settings_view.group -1: the group list; else the open group (settings_view.group_top: where the list was)
-static int set_n(void) { if (settings_view.group < 0) return NGRP; if (settings_view.group == QGRP) return settings_view.quick_count; int n = 0; while (grp_rows[settings_view.group][n] >= 0) n++; return n; }
+enum { RESET_OFF, RESET_REVIEW, RESET_CONFIRM, RESET_PENDING, RESET_SAVED, RESET_UNCONFIRMED, RESET_UNCHANGED, RESET_ERROR };
+static int reset_phase, reset_choice, reset_armed, reset_retry_needed;
+static uint32_t reset_save_count, reset_wait;
+static void reset_draw(void);
+static int set_n(void) { if (settings_view.group < 0) return NGRP + 1; if (settings_view.group == QGRP) return settings_view.quick_count; int n = 0; while (grp_rows[settings_view.group][n] >= 0) n++; return n; }
 static int set_id(int i) { return settings_view.group == QGRP ? settings_view.quick_rows[i] : grp_rows[settings_view.group][i]; }	// the setting on row i of the open group
 // Quick settings (remko janse, PR #153; 1.7: every mode with talk groups): the rows of the channel in use. A change counts
 // for this channel until you leave it, as a talk group picked in Contacts (1.7's ch_over_tg); # puts back what the
@@ -118,7 +122,7 @@ static const char *set_text(int i, const char **val, int *icon, color_t *col)
 {
 	static char tzs[12], rs[10], trs[12], cs[14];
 	*val = "";
-	if (settings_view.group < 0) { *icon = grp_icon[i]; *col = grp_color[i]; return grp_name[i]; }
+	if (settings_view.group < 0) { if(i==NGRP){*icon=IC_SETTINGS;*col=C_ORANGE;*val="Keep codeplug";return "Reset Display & Audio";} *icon = grp_icon[i]; *col = grp_color[i]; return grp_name[i]; }
 	if (set_id(i) >= QV_TG) return qv_text(set_id(i), val, icon, col);
 	const setting_t *st = ui_setting(set_id(i));
 	*icon = st->icon; *col = st->color;
@@ -258,8 +262,84 @@ static void settings_rows(void)
 	settings_view.drawing = 0;
 	scroll_bar(GRP_Y, ROWS * ROW_H, settings_view.top, ROWS, n);	// 1.7
 }
+/* Separate nonpersistent menu action; no SET enum or storage allocation. */
+static void reset_line(const char *text,int y)
+{
+ char label[48];strncpy(label,text,sizeof label-1);label[sizeof label-1]=0;
+ fit_dots(&f_tiny,label,SAFE_W-18);gfx_text_c(&f_tiny,SAFE_W/2,y,label,C_TEXT,C_BG);
+}
+static void reset_choice_draw(void)
+{
+ const char *next=reset_phase==RESET_REVIEW?"Continue":"Reset now";
+ gfx_item_t items[2]={{&f_small,18,242,reset_choice?C_TEXT:C_SELTX,"Cancel"},
+   {&f_small,118,242,reset_choice?C_SELTX:C_TEXT,next}};
+ gfx_text_panel(8,238,102,30,reset_choice?C_CARD:C_SELBG,&items[0],1);
+ gfx_text_panel(110,238,102,30,reset_choice?C_SELBG:C_CARD,&items[1],1);
+}
+static void reset_draw(void)
+{
+ app_title("Reset settings");
+ if(reset_phase==RESET_REVIEW){
+  reset_line("Display & audio defaults only",52);
+  reset_line("Theme, brightness, idle dim",76);
+  reset_line("Backlight, clock format, LED",98);
+  reset_line("Startup, end, low-bat beeps",120);
+  reset_line("Beep level, FM/DMR RX gain",142);
+  reset_line("Zone name and last talker",164);
+  reset_line("Entire codeplug stays intact.",190);
+  reset_line("Keys, IDs and calibration kept.",212);
+  reset_choice_draw();reset_line("Up/Down: select  OK: confirm",278);return;
+ }
+ if(reset_phase==RESET_CONFIRM){
+  reset_line("Apply these defaults?",78);
+  reset_line("No channel or codeplug erase.",104);
+  reset_line("All other settings stay.",130);
+  reset_line("Cancel is selected by default.",164);
+  reset_choice_draw();reset_line("Up/Down: select  OK: confirm",278);return;
+ }
+ reset_line(reset_phase==RESET_PENDING?"Applied; save pending":reset_phase==RESET_SAVED?"Applied; save verified":
+  reset_phase==RESET_UNCHANGED?"Current values at defaults":reset_phase==RESET_ERROR?"Reset unavailable":"Applied; save unconfirmed",110);
+ reset_line("Codeplug retained.",145);
+ if(reset_phase==RESET_UNCONFIRMED)reset_line("Repeat reset to retry save.",174);
+ reset_line("Back: return to Settings",278);
+}
+static void reset_open(void)
+{
+ reset_phase=RESET_REVIEW;reset_choice=0;reset_armed=0;reset_draw();
+}
+static void reset_key(int k)
+{
+ if(k==K_BACK){reset_phase=RESET_OFF;settings_draw();return;}
+ if(reset_phase!=RESET_REVIEW&&reset_phase!=RESET_CONFIRM)return;
+ /* Require a physical release after entry and every accepted key, so a held
+  * OK cannot advance the confirmation and then commit a reset. */
+ if(!reset_armed)return;
+ if(k==K_UP||k==K_DOWN){reset_armed=0;reset_choice=!reset_choice;reset_choice_draw();return;}
+ if(k!=K_OK)return;
+ reset_armed=0;
+ if(!reset_choice){reset_phase=RESET_OFF;settings_draw();return;}
+ if(reset_phase==RESET_REVIEW){reset_phase=RESET_CONFIRM;reset_choice=0;reset_draw();return;}
+ int prior_ok=settings_state(&reset_save_count);
+ int res=ui_reset_display_audio_defaults();
+ /* A confirmed repeat after a failed/unknown save can requeue the normal
+  * journal even when the current preference bytes already match defaults. */
+ if(res==0&&(prior_ok==0||reset_retry_needed)){settings_dirty();res=1;}
+ if(res>0)reset_retry_needed=1;
+ reset_wait=0;reset_phase=res<0?RESET_ERROR:res==0?RESET_UNCHANGED:RESET_PENDING;reset_draw();
+}
+void settings_reset_tick(uint32_t ms,int key)
+{
+ if(reset_phase==RESET_OFF)return;
+ if(key==K_NONE)reset_armed=1;
+ if(reset_phase!=RESET_PENDING)return;
+ uint32_t count;int ok=settings_state(&count);
+ if(ok==1&&count!=reset_save_count){reset_retry_needed=0;reset_phase=RESET_SAVED;reset_draw();return;}
+ if(ms>=8000-reset_wait){reset_phase=RESET_UNCONFIRMED;reset_draw();return;}
+ reset_wait+=ms;
+}
 void settings_draw(void)
 {
+	if(reset_phase!=RESET_OFF){reset_draw();return;}
 	app_title(settings_view.group < 0 ? "Settings" : grp_name[settings_view.group == QGRP2 && !settings_view.quick_count ? QGRP : settings_view.group]);	// (no channel rows: More settings is Quick settings)
 	settings_rows();
 	if ((settings_view.group == NGRP || settings_view.group == NGRP + 1) && !radio_is_vfo()) {	// 1.2.1: these two pages set the VFO; on a channel, say so
@@ -271,6 +351,7 @@ void settings_draw(void)
 
 void settings_key(int k)
 {
+	if(reset_phase!=RESET_OFF){reset_key(k);return;}
 	int old = settings_view.selected, n = set_n();
 	if (k == K_BACK) {
 		if (settings_view.group == QGRP2 && settings_view.quick_count) { settings_view.group = QGRP; settings_view.selected = settings_view.quick_more_row; settings_view.top = settings_view.quick_more_top; settings_draw(); return; }	// (PR #153)
@@ -284,6 +365,7 @@ void settings_key(int k)
 	else if (settings_view.group == QGRP && k >= K_0 && k <= K_9 && settings_view.selected < n && set_id(settings_view.selected) == QV_TG) { ui_request_channel_tg((uint32_t)(k - K_0)); }	// any talk group, on this channel (PR #153)
 	else if (settings_view.group < 0) {
 		if (k != K_OK) return;
+		if(settings_view.selected==NGRP){reset_open();return;}
 		if (grp_rows[settings_view.selected][0] < 0) { ui_open_about(); return; }	// About
 		settings_view.group_top = settings_view.top; settings_view.group = settings_view.selected; settings_view.selected = settings_view.top = 0; settings_draw(); return;
 	} else if (k == K_P2 || k == K_P1 || k == K_OK || k == K_HASH) {
@@ -370,7 +452,7 @@ void settings_vox_tick(uint32_t ms)
 }
 #endif
 
-void settings_reset_view(void) { settings_view.group = settings_view.previous_group = -1; settings_view.selected = settings_view.top = 0; }
+void settings_reset_view(void) { reset_phase=RESET_OFF;reset_armed=0;settings_view.group = settings_view.previous_group = -1; settings_view.selected = settings_view.top = 0; }
 
 // Quick settings (remko janse, PR #153): a short Settings page for the field, by a key action (SK2 held on a new radio):
 // what the channel in use has of its own first (1.7: DMR talk group, timeslot and colour code; the talk group of a P25,
@@ -378,6 +460,7 @@ void settings_reset_view(void) { settings_view.group = settings_view.previous_gr
 // backlight, auto off, brightness); with nothing of the channel's, that page at once. Back: the home screen
 void quick_open(void)
 {
+ reset_phase=RESET_OFF;reset_armed=0;
 	if (settings_view.group != QGRP && settings_view.group != QGRP2) { settings_view.quick_return_group = settings_view.group; settings_view.quick_return_row = settings_view.selected; settings_view.quick_return_top = settings_view.top; }
 	int v = radio_is_vfo(), d = radio_digital(); settings_view.quick_count = 0;
 	if (rv.mode == 1) { settings_view.quick_rows[settings_view.quick_count++] = v ? SET_TG : QV_TG; settings_view.quick_rows[settings_view.quick_count++] = v ? SET_TS : QV_TS; settings_view.quick_rows[settings_view.quick_count++] = v ? SET_CC : QV_CC; }

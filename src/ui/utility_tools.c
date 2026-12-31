@@ -5,6 +5,7 @@
 #include "chrome.h"
 #include "contacts.h"
 #include "draw.h"
+#include "dmr.h"
 #include "fmath.h"
 #include "fonts.h"
 #include "format.h"
@@ -24,8 +25,9 @@
 #include "version.h"
 
 // ---- Reference: pages of radio facts to look up in the field. Up/Down scroll, P1/P2 page ----
-static const char *const ref_title[] = { "Phonetic alphabet", "Q codes", "2 m band (US)", "70 cm band (US)", "GMRS / FRS", "Signal reports", "Weather radio", "Common tones" };
+static const char *const ref_title[] = { "Home keys", "Phonetic alphabet", "Q codes", "2 m band (US)", "70 cm band (US)", "GMRS / FRS", "Signal reports", "Weather radio", "Common tones" };
 static const char *const ref_text[] = {
+	"", // Home keys is generated from current preferences, not a static reference card.
 	"A Alfa      N November\nB Bravo     O Oscar\nC Charlie   P Papa\nD Delta     Q Quebec\nE Echo      R Romeo\nF Foxtrot   S Sierra\nG Golf      T Tango\nH Hotel     U Uniform\nI India     V Victor\nJ Juliett   W Whiskey\nK Kilo      X X-ray\nL Lima      Y Yankee\nM Mike      Z Zulu",
 	"QRM  interference\nQRN  static, noise\nQRO  more power\nQRP  low power\nQRT  stopping\nQRZ  who is calling?\nQSB  signal fading\nQSL  received, confirm\nQSO  a contact\nQSY  change frequency\nQTH  location",
 	"144.00-144.10  CW, weak\n144.10-144.30  SSB\n144.39  APRS\n145.10-145.50  rpt, -600k\n145.80  ISS, satellites\n146.52  national simplex\n146.61-147.00  rpt, -600k\n147.00-147.39  rpt, +600k\nSimplex: 146.40-146.58",
@@ -37,9 +39,67 @@ static const char *const ref_text[] = {
 };
 #define NREF ((int)(sizeof ref_title / sizeof ref_title[0]))
 static int ref_page, ref_top;
+// Local, informational Home shortcut labels. Reuse the preference table, while
+// resolving the Home defaults that differ from the literal "Default" setting.
+// This path never calls key_action(), applies settings, or triggers a shortcut.
+static const char *ref_key_label(const setting_t *p, const char *default_label, int ordinary)
+{
+	if (!p || !p->values || p->v >= p->n || !p->values[p->v]) return "Unknown";
+	if (!p->v) return default_label;
+	if (ordinary && p->v >= 18 && p->v <= 20) return "Other action";
+	return p->values[p->v];
+}
+static const char *ref_home_key_label(int row)
+{
+	const setting_t *sk1 = ui_setting(SET_SK1K);
+	const setting_t *sk2 = ui_setting(SET_SK2);
+	switch (row) {
+	case 0: return ref_key_label(sk1, "Next zone", 1);
+	case 1: {
+		const char *def = "Dual watch";
+		if (sk1 && sk1->v < sk1->n && sk1->v == ACT_SK1_MODE)
+			def = radio_is_vfo() ? "To channels" : radio_zone_ch_other() ? "Next zone" : "VFO / mode";
+		return ref_key_label(ui_setting(SET_SK1L), def, 1);
+	}
+	case 2: return sk2 && sk2->values && sk2->v < sk2->n && sk2->values[sk2->v] && sk2->v && radio_is_vfo() &&
+		rv.mode == 1 && dmr_call.dst && dmr_call.group ? "Last group reply" : ref_key_label(sk2, "TX power", 0);
+	case 3: return ref_key_label(ui_setting(SET_SK2L), "Encrypt TX", 1);
+	case 4: return "Next zone";
+	case 5: return ref_key_label(ui_setting(SET_P1L), "Dual watch", 1);
+	case 6: return "TX power";
+	case 7: return ref_key_label(ui_setting(SET_P2L), "No separate hold", 1);
+	default: return "Unknown";
+	}
+}
+static void ref_home_keys_draw(void)
+{
+	static const char *const title[] = { "SK1 press", "SK1 hold", "SK2 press", "SK2 hold",
+		"P1 press", "P1 hold", "P2 press", "P2 hold" };
+	gfx_round(CARD_X, 50, CARD_W, 220, 14, C_CARD, C_BG);
+	gfx_text_c(&f_tiny, SAFE_W / 2, 57, "Home screen shortcuts", C_TEXT, C_CARD);
+	for (int i = 0; i < 8; i++) {
+		int y = 80 + i * 22;
+		const char *label = ref_home_key_label(i);
+		char bounded[40];
+		strncpy(bounded, label, sizeof bounded - 1);
+		bounded[sizeof bounded - 1] = 0;
+		const font_t *font = gfx_text_w(&f_small, bounded) <= 119 ? &f_small : &f_tiny;
+		fit_dots(font, bounded, 119);
+		gfx_text(&f_tiny, 14, y, title[i], C_TEXT, C_CARD);
+		gfx_text(font, 89, y, bounded, C_TEXT, C_CARD);
+	}
+}
 void ref_draw(void)
 {
 	app_title(ref_title[ref_page]);
+	if (ref_page == 0) {
+		ref_home_keys_draw();
+		char page[48], *p = put_s(page, "1/");
+		p = put_u(p, NREF, 1, ' ');
+		put_s(p, "   P1 P2: page   Back: exit");
+		gfx_text_c(&f_tiny, SAFE_W / 2, 284, page, C_DIM, C_BG);
+		return;
+	}
 	gfx_round(CARD_X, 50, CARD_W, 220, 14, C_CARD, C_BG);
 	const char *s = ref_text[ref_page];
 	int line = 0, y = 58;

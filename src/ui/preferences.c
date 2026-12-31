@@ -54,7 +54,7 @@ static const char *const v_beeplvl[] = { "Mid", "Low", "High" };	// the beeps' l
 static const char *const v_onoff[] = { "Off", "On" };
 static const char *const v_roger[] = { "Off", "On", "Long", "Low", "Melody" };	// 1.5 (Discord): longer, lower and three-note roger beeps
 static const char *const v_onrev[] = { "On", "Off" };
-static const char *const v_theme[] = { "WaveX", "Night red", "Black/orange", "Light", "Deep sea", "Graphite", "Contrast", "Pink", "Auto", "Green", "APRS+ auto", "APRS+ light", "APRS+ dark", "APRS+ amber", "APRS+ red", "APRS+ green", "APRS+ blue", "Outdoor" };	// 1.2: Green (Discord); APRS+: auto by the sun, light, dark, night in four colours
+static const char *const v_theme[] = { "WaveX", "Night red", "Black/orange", "Light", "Deep sea", "Graphite", "Contrast", "Pink", "Auto", "Green", "APRS+ auto", "APRS+ light", "APRS+ dark", "APRS+ amber", "APRS+ red", "APRS+ green", "APRS+ blue", "Outdoor", "Sunlight Home" };	// 1.2: Green (Discord); APRS+: auto by the sun, light, dark, night in four colours
 static const char *const v_region[] = { "Auto", "IARU R1", "IARU R2", "IARU R3" };	// the band plan for what sends by itself (region.c)
 static const char *const v_apath[] = { "WIDE1,2", "WIDE2-1", "WIDE2-2", "WIDE1-1", "None" };	// 1.2: the APRS path (GitHub #15)
 static const char *const v_pgalert[] = { "Light + sound", "Light", "Off" };	// 1.2: a new page (0 = the default, also for radios that saved before)
@@ -198,7 +198,7 @@ static setting_t settings[NSET] = {
 	[SET_HOURS] = { "Clock", IC_RECENT, C_TEAL, 2, v_hours, 0 },
 	[SET_VOX] = { "VOX", IC_CONTACTS, C_GREEN, 6, v_vox, 0 },
 	[SET_DECODE] = { "Decoders", IC_PAGER, C_PURPLE, 2, v_onoff, 0 },
-	[SET_THEME] = { "Theme", IC_SETTINGS, C_PURPLE, 18, v_theme, 0 },	// 1.5: Outdoor (GitHub #75)
+	[SET_THEME] = { "Theme", IC_SETTINGS, C_PURPLE, (uint8_t)(sizeof v_theme / sizeof v_theme[0]), v_theme, 0 },	// 1.5: Outdoor (GitHub #75)
 	[SET_AUTOLOCK] = { "Auto lock", IC_TOOLS, C_ORANGE, 5, v_alock, 0 },
 	[SET_PIN] = { "Power-on PIN", IC_TOOLS, C_RED, 2, v_pin, 0 },
 	[SET_DLEVEL] = { "RX AGC", IC_P25, C_BLUE, 2, v_dlevel, 0 },
@@ -420,13 +420,51 @@ ui_preference_effect_t ui_preferences_apply(int i, int restoring)	// a row's val
 		break;
 	case SET_PORT: port_set_mode(v); if (!restoring) ui_toast(v == PORT_HOTSPOT ? "Hotspot: start MMDVMHost / Pi-Star on the cable" : v == PORT_KISS ? "KISS TNC: APRS heard goes to the PC" : v == PORT_CAT ? "CAT on: hamlib model 2014" : v == PORT_NMEA ? "GPS sentences out of the cable" : "PC link: the WaveX PC page can connect"); break;
 	case SET_VOX: case SET_DECODE: case SET_MDC: case SET_PERMIT: analog_apply(); break;
-	case SET_THEME: gfx_theme(v == 8 ? (rv.hour >= 7 && rv.hour < 19 ? 3 : 0) : v == 9 ? 8 : v == 17 ? 15 : v >= 10 ? aprs_theme(v) : v); if (!restoring) effect = UI_PREF_RETHEME; break;	// Auto: Light by day, WaveX at night	// the whole screen in the new colours
+	case SET_THEME: gfx_theme(v == 8 ? (rv.hour >= 7 && rv.hour < 19 ? 3 : 0) : v == 9 ? 8 : v >= 17 ? 15 : v >= 10 ? aprs_theme(v) : v); if (!restoring) effect = UI_PREF_RETHEME; break;	// Auto: Light by day, WaveX at night	// the whole screen in the new colours
 	case SET_DLEVEL: voice_agc(v); break;
 	case SET_PIN: if (v && !restoring) return UI_PREF_CREATE_PIN; break;	// a new PIN first
 	}
 	if (settings[i].n) { *slot(i) = v; if (!restoring) settings_dirty(); }
 	return effect;
 }
+/* Explicit reset scope: only ordinary local display/audio preferences. The
+ * mutable preference table is not a factory-default source after boot.
+ * Preserve all other rows, packed bits, codeplug, identity and calibration. */
+static const struct { uint8_t row, value; } reset_display_defaults[] = {
+ {SET_LIGHT,1},{SET_THEME,0},{SET_BRIGHT,0},{SET_DIM,0},{SET_HOURS,0},
+ {SET_LED,1},{SET_BOOTSND,0},{SET_ENDBEEP,0},{SET_BEEPLVL,0},
+ {SET_ZCARD,0},{SET_LTALK,0},{SET_LOWBAT,0},{SET_FMRXG,0},{SET_DRXG,0}
+};
+static unsigned reset_display_saved(int row)
+{
+ switch(row) {
+ case SET_BEEPLVL:return xbits(45,1,2);
+ case SET_ZCARD:return xbits(45,6,1);
+ case SET_LTALK:return xbits(45,7,1);
+ case SET_LOWBAT:return xbits(51,0,1);
+ default:return *slot(row);
+ }
+}
+int ui_reset_display_audio_defaults(void)
+{
+ enum { NRESET=sizeof reset_display_defaults/sizeof reset_display_defaults[0] };
+ uint8_t changed[NRESET];int any=0;
+ /* Validate every default before writing anything, and repair invalid saved
+  * values only for the explicit rows. */
+ for(unsigned i=0;i<NRESET;i++){
+  int row=reset_display_defaults[i].row;uint8_t def=reset_display_defaults[i].value;
+  if(row>=NSET||def>=settings[row].n)return -1;
+  changed[i]=settings[row].v!=def||reset_display_saved(row)!=def;
+  any|=changed[i];
+ }
+ if(!any)return 0;
+ for(unsigned i=0;i<NRESET;i++)settings[reset_display_defaults[i].row].v=reset_display_defaults[i].value;
+ /* Usual per-preference apply path, including ordinary packed-bit masks and
+  * deferred journal save. No direct erase, whole-record reset or boot restore. */
+ for(unsigned i=0;i<NRESET;i++)if(changed[i])ui_preferences_apply(reset_display_defaults[i].row,0);
+ return 1;
+}
+
 void settings_restore(void)	// at power-on: the saved values (if any) to every row
 {
 	dcs_names();

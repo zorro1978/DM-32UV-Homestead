@@ -152,9 +152,10 @@ static void drop_echo(void)
 	irq_restore(ps);
 	fr_n = 0;
 }
+static uint8_t pc_reply_buf[1040]; // shared with bounded Dispatch response construction
 static void reply(uint8_t cmd, const uint8_t *p, int n)
 {
-	static uint8_t o[1040];		// 1.1: room for a 1024-byte part ('L', 'Z')
+	uint8_t *o = pc_reply_buf;		// 1.1: room for a 1024-byte part ('L', 'Z')
 	if (n > 1030) n = 1030;
 	o[0] = 0xAB; o[1] = 0xCD; o[2] = cmd | 0x80; o[3] = (uint8_t)n; o[4] = (uint8_t)(n >> 8);
 	uint8_t s = o[2] + o[3] + o[4];
@@ -175,13 +176,17 @@ static void reboot(void)
 	REG(WDT + 0x00) = 0;
 	for (;;) {}
 }
+#include "dispatch.inc"
+#include "pcgeo_usb.inc"
 static void pc_frame(uint8_t cmd, const uint8_t *p, int n)
 {
+	if (hd_dispatch(cmd,p,n)) return;
+	if (pg_dispatch(cmd,p,n)) return;
 	uint8_t a[64];
 	switch (cmd) {
 	case 'I': {					// who we are
 		memset(a, 0, sizeof a);
-		memcpy(a, "WAVEX DM-32 " WAVEX_VERSION, sizeof("WAVEX DM-32 " WAVEX_VERSION) - 1);
+		{ size_t idn = sizeof("WAVEX DM-32 " WAVEX_VERSION) - 1; if (idn > 24) idn = 24; memcpy(a, "WAVEX DM-32 " WAVEX_VERSION, idn); }
 		a[24] = (uint8_t)sizeof(saved_t); a[25] = (uint8_t)(sizeof(saved_t) >> 8); a[26] = 5;
 		uint32_t id = flash_id(); memcpy(a + 28, &id, 4);
 		a[32] = (uint8_t)port_mode();

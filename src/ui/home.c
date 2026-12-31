@@ -75,6 +75,7 @@ static int other_sq_now(void) { unsigned v = (saved.x[150] >> 1) & 15; return v 
 #define BB_Y	143
 #define SK_Y	284
 
+
 typedef struct {
 	int y, sb, active, onrx, heard, tx, tx_other, rx, mode, wide, power, chno, vfo_here, typing, enc, level, digital;
 	const ui_home_entry_t *entry;
@@ -163,6 +164,31 @@ static void band_draw(const band_t *b, int r0, int r1)
 	const char *bd = b->digital ? "DIG" : "ANA";
 	color_t bc = b->digital ? RGB(240, 80, 30) : RGB(30, 150, 70);
 	int bdw = gfx_text_w(&f_small, bd) + 12, bx1 = 214, bx0 = bx1 - bdw;
+	// Ordinary receive only. Reuse all current state, top row, meters and other band.
+	int sunlight = ui_setting(SET_THEME)->v == 18 && !gfx_out_mode &&
+	               b->onrx && b->rx && !b->tx &&
+	               b->mode == 1 && !b->typing && !b->vfo_here && !b->emerg && !b->nokey && b->call[0];
+	char sun_name[64], sun_call[64], sun_zone[48];
+	int sun_fx = 0, sun_cx = 0;
+	if (sunlight) {
+		strcpy(sun_name, b->n);
+		strcpy(sun_call, b->call);
+		strcpy(sun_zone, b->z);
+		fit_dots(&f_big, sun_name, W - 16);
+		fit_keep_suffix(&f_med, sun_call, b->where_len, W - 16);
+		int fw = gfx_text_w(&f_tiny, b->fq);
+		sun_fx = (W - fw) / 2;
+		sun_cx = W - 8 - gfx_text_w(&f_tiny, ch);
+		int zw = sun_fx - 4 - 8;
+		if (zw < gfx_text_w(&f_tiny, "..") + 8 || sun_fx + fw + 4 > sun_cx ||
+		    gfx_text_w(&f_big, sun_name) > W - 16 || gfx_text_w(&f_med, sun_call) > W - 16) sunlight = 0;
+		else fit_dots(&f_tiny, sun_zone, zw);
+		if (sunlight && b->where_len) {
+			size_t sl = strlen(sun_call), ol = strlen(b->call);
+			if (sl < b->where_len || ol < b->where_len ||
+			    strcmp(sun_call + sl - b->where_len, b->call + ol - b->where_len)) sunlight = 0;
+		}
+	}
 	int live = b->onrx && (b->tx || b->rx);
 	color_t mc = b->tx ? RGB(240, 40, 30) : RGB(40, 210, 60);
 	int lv = b->level > 15 ? 15 : b->level;
@@ -179,6 +205,24 @@ static void band_draw(const band_t *b, int r0, int r1)
 			if (b->enc) shield_px(row, W / 2, r, r - 2);
 			badge(row, bx0, bx1, r - 1, 18, bc);
 			if (r >= 1 && r < 19) { gfx_item_t bi = { &f_small, (int16_t)(bx0 + 6), (int16_t)(y + 0), C_WHITE, bd }; gfx_text_row(row, 0, yy, W, &bi, 1); }
+		} else if (sunlight && r < 50) {
+			for (int k = 0; k < W; k++) row[k] = RGB(255, 219, 0);
+			gfx_item_t t = { &f_big, (int16_t)((W - gfx_text_w(&f_big, sun_name)) / 2),
+			                 (int16_t)(y + 20), RGB(0, 0, 0), sun_name };
+			gfx_text_row(row, 0, yy, W, &t, 1);
+		} else if (sunlight && r < 76) {
+			for (int k = 0; k < W; k++) row[k] = C_WHITE;
+			gfx_item_t t = { &f_med, (int16_t)((W - gfx_text_w(&f_med, sun_call)) / 2),
+			                 (int16_t)(y + 51), RGB(0, 0, 0), sun_call };
+			gfx_text_row(row, 0, yy, W, &t, 1);
+		} else if (sunlight && r < 96) {
+			for (int k = 0; k < W; k++) row[k] = C_WHITE;
+			gfx_item_t details[3] = {
+				{ &f_tiny, 8, (int16_t)(y + 78), RGB(0, 0, 0), sun_zone },
+				{ &f_tiny, (int16_t)sun_fx, (int16_t)(y + 78), RGB(0, 0, 0), b->fq },
+				{ &f_tiny, (int16_t)sun_cx, (int16_t)(y + 78), RGB(0, 0, 0), ch },
+			};
+			gfx_text_row(row, 0, yy, W, details, 3);
 		} else if (r < 50) {			// channel name
 			int ty = nf == &f_big ? 19 : nf == &f_med ? 22 : 25;
 			if (b->typing && b->entry->channel[0]) {
@@ -353,7 +397,7 @@ static void side_band(int sb, const ui_home_entry_t *entry)
 	if (band_valid[sb]) {
 		band_t q = b; const band_t *o = &prev_band[sb];
 		q.level = o->level; q.rx = o->rx;
-		if (!memcmp(&q, o, sizeof q)) r0 = 96;	// only the meter (and the rows under it) changed: rows 96..BAND_H-1
+		if ((ui_setting(SET_THEME)->v != 18 || b.rx == o->rx) && !memcmp(&q, o, sizeof q)) r0 = 96;	// only the meter (and the rows under it) changed: rows 96..BAND_H-1
 	}
 	band_draw(&b, r0, r1);
 	prev_band[sb] = b; band_valid[sb] = 1;

@@ -20,9 +20,31 @@ Install it in your browser with one click, no software to download.
 
 > **Built on WaveX.** This project is derived from [uv32-wavex/wavex-dm32](https://github.com/uv32-wavex/wavex-dm32) version 1.8, by the WaveX authors and contributors. It is licensed under the **GNU GPL-3.0**, the same license as upstream. The upstream README is kept as [docs/README-wavex-upstream.md](docs/README-wavex-upstream.md), and the upstream guide is in [docs/GUIDE.md](docs/GUIDE.md). Homestead is **not** an official WaveX release and is not supported by the WaveX project.
 
-Current version: **`1.8-homestead6`** · [![Ko-fi](https://img.shields.io/badge/Ko--fi-Support%20this%20project-FF5E5B?logo=ko-fi&logoColor=white)](https://ko-fi.com/zorro1978)
+Current version: **`1.8-homestead7`** · [![Ko-fi](https://img.shields.io/badge/Ko--fi-Support%20this%20project-FF5E5B?logo=ko-fi&logoColor=white)](https://ko-fi.com/zorro1978)
 
 ![Homestead feature screens](screenshots/field-ui-features.png)
+
+## What's new in homestead7
+
+**A lot of you were interested in the Base Relay capability. It's been working really well on my own fleet, so I'm now building a standalone PC Base Station app.** Plug your base DM-32UV into a Windows PC with the programming cable, and the app will let you:
+
+- See your whole fleet at a glance, with each radio's battery, signal, last-heard time and GPS position on a map.
+- Read and send DMR text messages and browse contacts from the PC.
+- Draw geofence zones on a map and push them to your handhelds, which chime when someone enters or leaves.
+- Build a coverage map of your property from your own radios' signal reports, so you can find dead spots and check whether moving an antenna actually helped.
+- Get a warning before a handheld's battery dies, and spot battery packs that are wearing out.
+- Keep a searchable log of every call the base hears, with a chart of the busiest hours.
+
+It runs fully offline, with no internet or account needed. It's being tested on my radios now and will be posted here when it's ready. This firmware already includes the radio side.
+
+### New in 1.8-homestead7
+
+- **Reset Display & Audio.** A new Settings option puts screen and sound settings back to their defaults without touching your channels, contacts or keys. It asks twice before doing anything.
+- **Farm Tools categories.** Farm Tools is now organized into categories: Calls & Messages, Navigation, Safety, Radio Health, Battery & Display, and Base & Admin. Hold OK inside a category for plain-English help, and hold Back to jump straight to Home. The full list is still there under Other Tools.
+- **Sunlight Home theme.** A high-contrast theme for reading the screen outdoors.
+- **Key guide.** The first Reference page shows what your side and P keys are mapped to right now.
+- **PC geofences.** Up to 4 zones loaded from the PC. The radio chimes and shows "Entered" or "Left" on its own screen only, and nothing is transmitted.
+- **PC link for the Base Station app.** The app can read status, messages, contacts, fleet status and the heard-call list, and send texts. Every command is read-only except texts and geofence uploads, and the PC can't send texts while the radio is in Go Dark mode or stunned.
 
 ## What's new in homestead6
 
@@ -182,7 +204,7 @@ Takes about 10 minutes. You can't break the radio doing this. The part that lets
 - Baofeng's own firmware file for the DM-32 (a file ending in `.bin`). The installer pulls the digital voice part out of it, because we're not allowed to include that part ourselves.
 
 **Step 1: Download two files**
-From the [Releases page](https://github.com/zorro1978/DM-32UV-Homestead/releases/latest), download `dm32uv-homestead-v1.8-homestead6-installer.html` and `dm32-backup.html`. Save both somewhere easy to find, like your Desktop.
+From the [Releases page](https://github.com/zorro1978/DM-32UV-Homestead/releases/latest), download `dm32uv-homestead-v1.8-homestead7-installer.html` and `dm32-backup.html`. Save both somewhere easy to find, like your Desktop.
 
 **Step 2: Back up your radio (don't skip this)**
 1. Turn the radio on normally and plug in the cable.
@@ -200,8 +222,8 @@ If Baofeng CPS or CHIRP is open, close it. Only one program can use the cable at
 4. When the **green light** comes on, let go. The screen stays dark, and that's normal.
 
 **Step 5: Install**
-1. Double-click `dm32uv-homestead-v1.8-homestead6-installer.html` so it opens in Chrome or Edge.
-2. Under **1. Choose what to install**, keep **WaveX 1.8-homestead6** picked, then choose your Baofeng `.bin` file.
+1. Double-click `dm32uv-homestead-v1.8-homestead7-installer.html` so it opens in Chrome or Edge.
+2. Under **1. Choose what to install**, keep **WaveX 1.8-homestead7** picked, then choose your Baofeng `.bin` file.
 3. Tick the box that says you have a backup. Also tick the red box that says you understand this is beta software.
 4. Click **Connect and install**, then pick your cable from the list.
 5. Wait 1 to 2 minutes. **Don't unplug anything or turn off the radio** until it says it's done.
@@ -221,7 +243,7 @@ Turn the radio off, then back on. That's it. Your channels, contacts and keys ar
 ```sh
 sh tools/build-csky-toolchain.sh          # C-SKY GCC, installs to ~/tc
 make                                      # -> build/wavex-dm32.bin (no codec)
-python3 tools/make_flasher.py 1.8-homestead6   # -> build/wavex-dm32-installer.html
+python3 tools/make_flasher.py 1.8-homestead7   # -> build/wavex-dm32-installer.html
 make sim                                  # desktop simulator
 make test                                 # upstream WaveX tests on the PC
 ```

@@ -5,6 +5,7 @@ void ui_demo_open(int);
 #include "../src/missed.h"
 #include "../src/farm.h"
 #include "../src/fleetcheck.h"
+#include "../src/pcgeo.h"
 #include "../src/farm.h"
 #include "../src/ui/farm_view.h"
 #include "../src/ui/route.h"
@@ -481,6 +482,22 @@ int main(int argc, char **argv)
 				ui_key(K_UP); ui_tick(10); ui_key(K_OK); ui_tick(10);
 				continue;
 			}
+			// Geo-1 deterministic synthetic local zone; never compiled into the radio.
+			if(!strcmp(t,"geo1:seed")){
+				uint8_t z[44]={1,1,0,0};memcpy(z+4,"Test pasture",12);z[16]=4;z[17]=5;z[18]=2;
+				uint32_t la=(uint32_t)gps.lat_e5,lo=(uint32_t)gps.lon_e5;
+				for(int i=0;i<4;i++){z[20+i]=(uint8_t)(la>>(8*i));z[24+i]=(uint8_t)(lo>>(8*i));}
+				int16_t pts[8]={-30,-30,-30,30,30,30,30,-30};for(int i=0;i<8;i++){z[28+2*i]=(uint8_t)pts[i];z[29+2*i]=(uint8_t)((uint16_t)pts[i]>>8);}
+				printf("seed=%d|",pg_update(radio_dmr_id_now(),pg_revision(),pg_crc(z,sizeof z),z,sizeof z));continue;
+			}
+			if(!strncmp(t,"geo1:fix:",9)){
+				int la,lo;if(sscanf(t+9,"%d,%d",&la,&lo)!=2)continue;gps_tick(1000);
+				unsigned a=(unsigned)abs(la),b=(unsigned)abs(lo),am=(a%100000)*60,bm=(b%100000)*60;
+				char line[100];snprintf(line,sizeof line,"$GNRMC,%02u%02u%02u.00,A,%02u%02u.%04u,%c,%03u%02u.%04u,%c,0.0,0.0,061226,,,A",gps.hour,gps.minute,gps.second,a/100000,am/100000,am%100000/10,la<0?'S':'N',b/100000,bm/100000,bm%100000/10,lo<0?'W':'E');
+				unsigned char x=0;for(char *q=line+1;*q;q++)x^=(unsigned char)*q;char suffix[7];snprintf(suffix,sizeof suffix,"*%02X\r\n",x);for(char *q=line;*q;q++)gps_byte(*q);for(char *q=suffix;*q;q++)gps_byte(*q);
+				fl_begin();ui_tick(1000);fl_end();continue;
+			}
+			if(!strcmp(t,"geo1:state")){int i,a,have=pg_last(&i,&a);printf("zones=%d state=%d pause=%d gps=%d last=%d/%d|",pg_count(),pg_state(0),pg_paused(),gps_zone_good(),have,have?a:-1);continue;}
 			if (!strcmp(t, "h4:rally")) {	// homestead4 screenshot data: a rally sent, with demo replies
 				farm_wp_set(0, 4071280, -7400600);
 				farm_rally_start(1000001, 0, 10, 4071280, -7400600, 1);

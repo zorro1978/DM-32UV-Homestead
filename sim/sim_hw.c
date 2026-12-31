@@ -44,9 +44,11 @@ void rf_quick_tune(uint32_t hz) { at = hz; }
 uint16_t rf_reg(uint8_t r) { return 0; }
 uint32_t flash_id(void) { return 0xEF4018; }
 // the user's own backup stands in for the data flash (its codeplug)
+static int sim_pg_read(uint32_t,void*,uint32_t);
 int flash_read(uint32_t addr, void *buf, uint32_t len)
 {
 	static unsigned char *img; static long n = -1;
+	if(sim_pg_read(addr,buf,len)) return 1;
 #ifdef WASM
 	{ int demo_flash(uint32_t, void *, uint32_t); if (demo_flash(addr, buf, len)) return 1; }
 #endif
@@ -170,7 +172,10 @@ int sim_fcov_read(uint32_t a, void *b, uint32_t n) { if (!sim_fcov_hit(a, n)) re
 static unsigned char sim_wp[4096]; static int sim_wp_init;	// 1.7: the waypoints' sector (waypts.c)
 static int sim_wp_hit(uint32_t a, uint32_t n) { if (!sim_wp_init) { memset(sim_wp, 0xFF, sizeof sim_wp); sim_wp_init = 1; } return a >= 0xFBD000u && a + n <= 0xFBE000u; }
 int sim_wp_read(uint32_t a, void *b, uint32_t n) { if (!sim_wp_hit(a, n)) return 0; memcpy(b, sim_wp + (a - 0xFBD000u), n); return 1; }
-int flash_save(uint32_t a, const void *b, uint32_t n) { if (sim_ch_hit(a, n)) memcpy(sim_ch + (a - 0xF80000u), b, n); if (sim_ct_hit(a, n)) memcpy(sim_ct + (a - 0xFBC000u), b, n);
+static unsigned char sim_pg[8192]; static int sim_pg_init;
+static int sim_pg_hit(uint32_t a,uint32_t n){if(!sim_pg_init){memset(sim_pg,255,sizeof sim_pg);sim_pg_init=1;}return a>=0x749000u&&n<=8192u&&a<=0x74B000u-n;}
+static int sim_pg_read(uint32_t a,void *b,uint32_t n){if(!sim_pg_hit(a,n))return 0;memcpy(b,sim_pg+a-0x749000u,n);return 1;}
+int flash_save(uint32_t a, const void *b, uint32_t n) { if(sim_pg_hit(a,n)&&!(a&4095u)&&n<=4096u){memset(sim_pg+a-0x749000u,255,4096);memcpy(sim_pg+a-0x749000u,b,n);return 1;} if (sim_ch_hit(a, n)) memcpy(sim_ch + (a - 0xF80000u), b, n); if (sim_ct_hit(a, n)) memcpy(sim_ct + (a - 0xFBC000u), b, n);
 	if (sim_wp_hit(a, n)) { memset(sim_wp, 0xFF, sizeof sim_wp); memcpy(sim_wp, b, n); } if (sim_fcov_hit(a, n)) { memset(sim_fcov, 0xFF, sizeof sim_fcov); memcpy(sim_fcov, b, n); } return 1; }
 int sim_route; void rf_decode(int on) { sim_route = on; }	// 1.5: tests ("route")
 int sim_mic_adc = 90;	// 1.5: the mic level on ADC channel 1 (tests: "vox:<level>:<ms>"; about 90 when quiet)
@@ -423,7 +428,7 @@ static int sim_nap; void rf_sleep(int on) { sim_nap = on; } int rf_napping(void)
 // APRS+ (EA7JRS): the SSDV picture's sectors (FLASH_SSDV) kept in memory, so the app finds its packets again
 static unsigned char sim_ssdv[0x7000]; static int sim_ssdv_init;
 static int sim_ssdv_hit(uint32_t a, uint32_t n) { if (!sim_ssdv_init) { memset(sim_ssdv, 0xFF, sizeof sim_ssdv); sim_ssdv_init = 1; } return a >= 0xFB1000u && a + n <= 0xFB8000u; }
-int flash_erase(uint32_t a) { if (sim_ssdv_hit(a, 4096)) memset(sim_ssdv + (a - 0xFB1000u), 0xFF, 4096); return 1; }
+int flash_erase(uint32_t a) { if(sim_pg_hit(a,4096)&&!(a&4095u))memset(sim_pg+a-0x749000u,255,4096); if (sim_ssdv_hit(a, 4096)) memset(sim_ssdv + (a - 0xFB1000u), 0xFF, 4096); return 1; }
 int flash_program(uint32_t a, const void *b, uint32_t n) { if (sim_ssdv_hit(a, n)) memcpy(sim_ssdv + (a - 0xFB1000u), b, n); return 1; }
 int sim_ssdv_read(uint32_t a, void *b, uint32_t n) { if (!sim_ssdv_hit(a, n)) return 0; memcpy(b, sim_ssdv + (a - 0xFB1000u), n); return 1; }
 uint32_t board_sys_mhz = 168, board_uart_div = 45;

@@ -64,6 +64,7 @@ uint8_t ui_aprs_last_preset(void);
 ui_preference_effect_t ui_preferences_apply(int row, int restoring);
 void settings_apply(int row);
 void settings_restore(void);
+int ui_reset_display_audio_defaults(void); // -1 invalid table, 0 unchanged, 1 pending normal save
 
 int vfo_clean(void);
 void vfo_clean_note(int was);

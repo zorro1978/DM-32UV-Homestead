@@ -10,6 +10,8 @@
 #include "mini.h"
 
 gps_t gps;
+uint32_t gps_zone_seq;
+static uint8_t gps_zone_raw_valid;
 
 static char line[96];
 static int len;
@@ -63,6 +65,17 @@ static int32_t coord(const char *s, const char *hemi, int deg_digits)
 	int32_t min_e5 = scale(s + deg_digits, 5);		// minutes x 100000
 	int32_t v = d * 100000 + min_e5 / 60;
 	return (*hemi == 'S' || *hemi == 'W') ? -v : v;
+}
+
+// Strict coordinate-field check for local geofences only; legacy GPS behavior unchanged.
+static int geo_coord_ok(const char *s,const char *hemi,int d,int max)
+{
+ if(!s||!hemi||!hemi[0]||hemi[1]||(d==2?(hemi[0]!='N'&&hemi[0]!='S'):(hemi[0]!='E'&&hemi[0]!='W')))return 0;
+ int deg=0,mins=0;for(int i=0;i<d+2;i++){if(s[i]<'0'||s[i]>'9')return 0;if(i<d)deg=deg*10+s[i]-'0';else mins=mins*10+s[i]-'0';}
+ if(deg>max||mins>=60||s[d+2]!='.')return 0;
+ const char *p=s+d+3;if(!*p)return 0;
+ for(;*p;p++)if(*p<'0'||*p>'9'||(deg==max&&*p!='0'))return 0;
+ return deg<max||mins==0;
 }
 
 static int nfields(const char *s) { int n = 0; for (; *s && *s != '*'; s++) if (*s == ',') n++; return n; }
@@ -242,9 +255,10 @@ static void parse(void)
 		field(line, 2, g, sizeof g);
 		field(line, 3, f, sizeof f);
 		gps.fix = g[0] == 'A' && f[0];
+		gps_zone_raw_valid=0;
 		if (gps.fix) {
-			field(line, 4, g, sizeof g); gps.lat_e5 = coord(f, g, 2);
-			field(line, 5, f, sizeof f); field(line, 6, g, sizeof g); gps.lon_e5 = coord(f, g, 3);
+			field(line, 4, g, sizeof g); int zone_coords=geo_coord_ok(f,g,2,85); gps.lat_e5 = coord(f, g, 2);
+			field(line, 5, f, sizeof f); field(line, 6, g, sizeof g); zone_coords=zone_coords&&geo_coord_ok(f,g,3,180); gps.lon_e5 = coord(f, g, 3);
 			field(line, 7, f, sizeof f);
 			uint16_t v = (uint16_t)(scale(f, 1) * 1852 / 1000);	// knots -> km/h
 			if (v < 15) v = 0;					// under 1.5 km/h: standing still
@@ -294,7 +308,9 @@ static void parse(void)
 			}
 			if (tc_hold) { gt_hold(); gps.age_s = tc_prev_age; age_ms = tc_prev_age_ms; }
 			else {
+				uint16_t prior_jumps=gps.jumps;
 				fix_kept();	// (EA7JRS: a jump left out, the heading, the average)
+				if(zone_coords&&gps.jumps==prior_jumps&&!gt.off&&gps.lat_e5>=-8500000&&gps.lat_e5<=8500000&&gps.lon_e5>=-18000000&&gps.lon_e5<=18000000){gps_zone_raw_valid=1;gps_zone_seq++;}
 				if (!gt.disabled) gt_save();
 			}
 		} else {
@@ -495,6 +511,7 @@ int gps_error_m(void)	// HDOP x 5 m (a usual user range error), less with the av
 	return e < 1 ? 1 : e;
 }
 int gps_good(void) { return gps.fix && gps.mode != 1 && (!gps.hdop10 || gps.hdop10 <= 50); }
+int gps_zone_good(void) { return gps_zone_raw_valid&&gps_good()&&gt.raw_fix&&!gt.off&&!gps_check_suspect()&&rmc_ms<=5000&&fix_ms<=5000&&gps.age_s==0; }
 
 #define RXN 512			// half a second at 9600 baud: longer than a flash sector takes to erase
 static char rxq[RXN];

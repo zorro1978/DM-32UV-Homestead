@@ -6,6 +6,8 @@ uint32_t flash_id(void);
 #define FLASH_SETTINGS  0x71E000u	// WaveX settings: two 4 KB sectors used in turn, the only ones WaveX writes
 #define FLASH_SETTINGS2 0x71F000u
 #define FLASH_FARM_COV  0x748000u	// 1.8-homestead: Passive Farm Coverage log (1 sector, unused gap above boot image)	// (above the stock codeplug, contacts and calibration; RadioFoundry's spare gap)
+#define FLASH_PC_GEO1  0x749000u  // candidate spare gap, first use requires entirely blank sector
+#define FLASH_PC_GEO2  0x74A000u  // second transactional local-geofence record
 #define FLASH_SETTINGS_OLD 0xFFF000u	// before 0.6.5 (the stock firmware's "unallocated block" sentinel: left alone now)
 #define FLASH_IDDB     0x800000u	// the DMR ID database (header sector, then 24-byte records sorted by ID)
 #define FLASH_IDDB_END 0xF78000u	// (0xFB0000 before 1.1: a longer list is cut to fit, sorted, so it still works)

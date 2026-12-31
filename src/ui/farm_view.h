@@ -7,6 +7,8 @@ void farm_open(void);
 void farm_leave(void);
 void farm_draw(void);
 void farm_key(int k);
+int farm_ui_help_pending(void);
+void farm_ui_help_hold(void);
 void farm_ui_tick(uint32_t ms, int raw_key);
 int farm_ui_send_status(uint32_t dst, uint8_t code);
 void farm_ui_open_link_check(uint32_t dst);

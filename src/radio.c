@@ -9,6 +9,8 @@
 #include "rf.h"
 #include "iddb.h"
 #include "flash.h"
+#include "pcgeo.h"
+#include "calllog.h"
 #include "ui.h"
 #include "mini.h"
 #include "board.h"
@@ -1092,6 +1094,8 @@ void radio_text_listen(int on)		// the Text app: WaveX texts on this frequency (
 // code and slot); the channel's own destination stays. 0 if it can't go now (why says it)
 int radio_text_send_to(const char *t, uint32_t dst, int group)
 {
+	if (farm_emcon_is_on()) { why = "EMCON active"; return 0; }
+	if (farm_sec_is_stunned()) { why = "Radio STUNNED"; return 0; }
 	if (txing) { why = "Still sending the last one"; return 0; }
 	if (!(digital_now() == 1 && dmr_active())) { why = "Be on a DMR channel"; return 0; }
 	if (!dmr_me()) { why = "Set your DMR ID (Contacts)"; return 0; }
@@ -2521,6 +2525,8 @@ int radio_farm_send_sec_cmd(uint32_t target_id, uint8_t action)
 
 void radio_farm_panic_wipe(void)
 {
+	pg_wipe();
+	calllog_clear(); // only recognized PC-geofence sectors; do not erase foreign data
 	farm_sec_wipe_execute(saved.x);
 	settings_dirty();
 	settings_flush();
@@ -3825,6 +3831,22 @@ void radio_mc_tick(uint32_t ms, int dark, int muted)
 		}
 	}
 	mc_tick(ms, active ? &e : 0, dmr_stats.terms, dark, muted);
+	// Channel activity ring buffer (DMR + analog heard RX calls, read-only over USB 'l')
+	int cl_on = 0, cl_dmr = 0, cl_grp = 0, cl_enc = 0;
+	uint32_t cl_seq = 0, cl_src = 0, cl_dst = 0, cl_hz = rf.hz;
+	uint8_t cl_ts = 0, cl_cc = 0;
+	if (!txing && !rv.tx && !hot_on) {
+		if (dig == 1 && dmr_call.active && !dmr_call.filtered && dmr_call.src) {
+			cl_on = 1; cl_dmr = 1; cl_seq = dmr_call.seq;
+			cl_src = dmr_call.src; cl_dst = dmr_call.dst;
+			cl_grp = dmr_call.group != 0; cl_enc = crypt_rx_state() > 0;
+			cl_ts = dmr_call.ts ? dmr_call.ts : (uint8_t)ch_ts();
+			cl_cc = dmr_call.cc;
+		} else if (dig == 0 && rv.rx && rf.open && !mon && !b_peek && sq_now() > 0) {
+			cl_on = 1; cl_dmr = 0;
+		}
+	}
+	calllog_tick(cl_on, cl_dmr, cl_seq, cl_src, cl_dst, cl_grp, cl_enc, cl_ts, cl_cc, cl_hz, farm_ms);
 }
 
 const char *radio_mc_channel(const mc_t *e, char *buf)

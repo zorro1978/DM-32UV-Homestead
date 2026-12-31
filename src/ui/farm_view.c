@@ -10,6 +10,7 @@
 #include "farm.h"
 #include "missed.h"
 #include "fleetcheck.h"
+#include "pcgeo.h"
 static void draw_fleetcheck(void);
 static uint8_t fv_fc_sel;
 static uint8_t fv_mc_home, fv_mc_dark;
@@ -71,6 +72,7 @@ enum {
 	FV_MISSED,
 	FV_FLEETCHECK,
 	FV_COMMAND,
+	FV_PC_GEOFENCE,
 };
 
 #define FV_MENU_N 36
@@ -78,6 +80,8 @@ enum {
 
 static uint8_t fv_mode;
 static int fv_sel, fv_top;
+static int fv_cat = -1, fv_cat_sel, fv_cat_top, fv_cat_gps_seen = -1;
+static uint8_t fv_cat_row[6], fv_cat_scroll[6], fv_help;
 static int fv_tgt_sel;
 static int fv_wp_sel;
 static int fv_bc_sel;
@@ -260,6 +264,188 @@ static void draw_header_box(const char *title, const char *sub)
 static void fv19_header(const char *title, const char *sub);
 static void fv19_softkeys(const char *l, const char *r);
 static void fv_live_redraw(void);
+
+
+static void fv_category_sync_sig(void);
+/* Categorized informational menu. Legacy list and its dispatch remain the source
+ * of existing behavior; the new table contains only approved ordinary rows. */
+typedef struct { uint8_t old; const char *name, *help; } fv_cat_item_t;
+static const fv_cat_item_t fv_calls[] = {
+ {0,"Voice Replay","Listen to a recent call.\nREADY means audio exists.\nPlayback is local."},
+ {33,"Missed Calls","See missed calls and age.\nNot all calls have audio."},
+ {17,"Status Ping","Routine farm status notes.\nShows recipient and choices."},
+ {13,"Activity Log","Recent radio activity.\nEntries show event and age."}
+};
+static const fv_cat_item_t fv_nav[] = {
+ {9,"Waypoints","Saved places and labels.\nGPS readings are estimates."},
+ {4,"Live Homing","Shows last reported\ndistance and direction.\nOld readings may be wrong."},
+ {7,"Breadcrumbs","Recent GPS position trail.\nGaps may be missing fixes."},
+ {6,"Geofence","Location boundary alerts.\nGPS can be inaccurate."},
+ {34,"GPS Check","Checks GPS readings.\nGPS? means a suspect fix.\nDo not rely on it alone."}
+};
+static const fv_cat_item_t fv_safety[] = {
+ {14,"Check-In Watch","Tracks routine check-ins.\nConfirm people are safe."},
+ {19,"Speed Watch","Shows GPS speed readings.\nUse normal safety checks."},
+ {31,"Rally Recall","Shows meeting status.\nConfirm status in person."}
+};
+static const fv_cat_item_t fv_health[] = {
+ {5,"Link Check","Shows a radio link result.\nSignal is an estimate."},
+ {35,"Fleet Check","Reviews fleet settings.\nDifferences flag a mismatch."},
+ {15,"Coverage Map","Past reception observations.\nCoverage may change."},
+ {11,"Echo Test","Shows an echo test mode.\nNot a coverage guarantee."},
+ {16,"Find Radio","Helps locate a lost radio.\nCheck likely places too."}
+};
+static const fv_cat_item_t fv_display[] = {
+ {1,"Battery Diagnostics","Idle/load voltage estimate.\nNot proof of pack health."},
+ {10,"Daylight","Estimated sunrise and sunset.\nCheck the sky."},
+ {12,"Night Mode","Screen and sound options\nfor darker conditions."}
+};
+static const fv_cat_item_t fv_admin[] = {
+ {25,"Mesh","Displays message settings.\nDelivery is not assured."},
+ {26,"Voice Relay","Displays voice settings.\nDelivery is not assured."},
+ {29,"Reach / Relay","Shows reported connection\nstatus between radios."},
+ {30,"Parked/Base Relay","Shows station status.\nReview current settings."},
+ {18,"Fleet Move","Displays channel status.\nConfirm settings separately."},
+ {2,"Fleet Guard","Displays access settings.\nNot a security guarantee."},
+ {28,"Rekey","Displays key status.\nReview with administrator."}
+};
+#define FV_CAT_COUNT(a) ((int)(sizeof(a)/sizeof((a)[0])))
+static const struct { const char *name; const fv_cat_item_t *items; int n; } fv_categories[] = {
+ {"Calls & Messages",fv_calls,FV_CAT_COUNT(fv_calls)},
+ {"Navigation",fv_nav,FV_CAT_COUNT(fv_nav)},
+ {"Safety",fv_safety,FV_CAT_COUNT(fv_safety)},
+ {"Radio Health",fv_health,FV_CAT_COUNT(fv_health)},
+ {"Battery & Display",fv_display,FV_CAT_COUNT(fv_display)},
+ {"Base & Administration",fv_admin,FV_CAT_COUNT(fv_admin)}
+};
+static const char *fv_cat_name(int i)
+{
+ if (i < 6) return fv_categories[i].name;
+ return i == 6 ? "Other Tools" : "Distress";
+}
+static void fv_cat_text(const char *s,int y,int selected)
+{
+ char t[40]; strncpy(t,s,sizeof t-1);t[sizeof t-1]=0;
+ color_t bg = selected ? FV_SEL : C_CARD, fg = selected ? C_WHITE : C_TEXT;
+ const font_t *f = gfx_text_w(&f_med,t)<=SAFE_W-34 ? &f_med : &f_small;
+ fit_dots(f,t,SAFE_W-34);
+ gfx_item_t it={f,16,(int16_t)(y+(25-f->h)/2),fg,t};
+ gfx_text_panel(8,y,SAFE_W-16,25,bg,&it,1);
+}
+static int fv_cat_is_toggle(int i)
+{
+ return fv_cat>=0&&fv_categories[fv_cat].items[i].old==34;
+}
+static void fv_cat_draw_row(int i,int selected,int top)
+{
+ int y=70+(i-top)*26;
+ const char *name=fv_cat<0?fv_cat_name(i):fv_categories[fv_cat].items[i].name;
+ char label[40];
+ if(fv_cat_is_toggle(i)){
+  int off=!!(farm_check_opts()&0x10);char *q=put_s(label,name);put_s(q,off?" OFF":" ON");name=label;
+  if(!gfx_dry)fv_cat_gps_seen=off;
+ }
+ fv_cat_text(name,y,selected);
+}
+static void fv_cat_footer_text(const char *left)
+{
+ const char *right="Hold Back: Home";
+ gfx_item_t it[2]={{&f_small,12,291,C_TEXT,left},{&f_tiny,(int16_t)(SAFE_W-12-gfx_text_w(&f_tiny,right)),293,C_TEXT,right}};
+ gfx_fill(0,286,SAFE_W,1,C_SEP);
+ gfx_text_panel(0,287,SAFE_W,SAFE_H-287,C_BG,it,2);
+}
+static void fv_cat_footer(int sel){fv_cat_footer_text(fv_cat_is_toggle(sel)?"OK: Toggle":"Select");}
+static void draw_category_menu(void)
+{
+ int n=fv_cat<0?8:fv_categories[fv_cat].n;
+ int sel=fv_cat<0?fv_cat_sel:fv_cat_row[fv_cat];
+ const char *title=fv_cat<0?"Farm Tools":fv_categories[fv_cat].name;
+ if(gfx_text_w(&f_big,title)>SAFE_W-12)title=fv_cat==5?"Base & Admin":fv_cat==0?"Calls & Msgs":fv_cat==4?"Battery":"Farm Tools";
+ if(gfx_text_w(&f_big,title)>SAFE_W-12)title="Farm Tools";
+ if (fv_help && fv_cat>=0) {
+  const fv_cat_item_t *item=&fv_categories[fv_cat].items[sel];
+  fv19_header("Help",item->name);
+  gfx_fill(8,72,SAFE_W-16,190,C_CARD);
+  const char *q=item->help; int y=95;
+  while(*q && y<240){
+   char line[40];int n=0,space=-1;
+   while(q[n]&&q[n]!='\n'&&n<39){
+    line[n]=q[n];line[n+1]=0;
+    if(gfx_text_w(&f_small,line)>SAFE_W-36)break;
+    if(q[n]==' ')space=n;
+    n++;
+   }
+   if(q[n]&&q[n]!='\n'&&q[n]!=' '&&space>0)n=space;
+   if(!n)n=1;
+   line[n]=0;gfx_text(&f_small,18,y,line,C_TEXT,C_CARD);y+=26;q+=n;
+   while(*q==' ')q++;
+   if(*q=='\n')q++;
+  }
+  fv_cat_footer_text("Close help");return;
+ }
+ int top=fv_cat<0?fv_cat_top:fv_cat_scroll[fv_cat];
+ if(sel<top)top=sel;
+ if(sel>=top+8)top=sel-7;
+ if(fv_cat<0)fv_cat_top=top;else fv_cat_scroll[fv_cat]=(uint8_t)top;
+ fv19_header(title,fv_cat<0?"Choose a category":"Hold OK for help");
+ for(int row=0;row<8;row++){
+  int i=top+row,y=70+row*26;
+  if(i>=n){gfx_fill(8,y,SAFE_W-16,25,C_BG);continue;}
+  fv_cat_draw_row(i,i==sel,top);
+ }
+ fv_cat_footer(sel);
+}
+/* Called only from active Farm Tools tick. Static menus/help do not repaint;
+ * the only live category value is GPS Check, refreshed on an actual change. */
+static void fv_category_refresh(void)
+{
+ if (fv_mode!=FV_MENU || fv_cat!=1 || fv_help) return;
+ if (fv_cat_gps_seen == !!(farm_check_opts()&0x10)) return;
+ for(int i=0;i<fv_categories[1].n;i++)if(fv_cat_is_toggle(i)){
+  fv_cat_draw_row(i,i==fv_cat_row[1],fv_cat_scroll[1]);fv_category_sync_sig();return;
+ }
+}
+int farm_ui_help_pending(void)
+{
+ return fv_mode==FV_MENU&&fv_cat>=-1&&fv_cat<6;
+}
+void farm_ui_help_hold(void)
+{
+ if(!farm_ui_help_pending()||fv_cat<0)return;
+ fv_help=!fv_help;farm_draw();
+}
+/* Return 1 if a menu key was consumed. Return 0 only for a deliberate
+ * ordinary legacy row selection, which falls through to existing dispatch. */
+static int fv_category_key(int k)
+{
+ if(fv_cat==-2) {
+  if(k==K_BACK){fv_cat=-1;farm_draw();return 1;}
+  return 0;
+ }
+ if(fv_help){if(k==K_BACK||k==K_OK){fv_help=0;farm_draw();}return 1;}
+ if(k==K_BACK){if(fv_cat<0)ui_leave_app();else {fv_cat=-1;farm_draw();}return 1;}
+ int n=fv_cat<0?8:fv_categories[fv_cat].n;
+ int sel=fv_cat<0?fv_cat_sel:fv_cat_row[fv_cat];
+ if(k==K_UP||k==K_DOWN){
+  int old=sel;
+  sel=(sel+n+(k==K_UP?-1:1))%n;
+  if(fv_cat<0)fv_cat_sel=sel;else fv_cat_row[fv_cat]=(uint8_t)sel;
+  if(sel==old)return 1;
+  int top=fv_cat<0?fv_cat_top:fv_cat_scroll[fv_cat];
+  if(sel<top||sel>=top+8||old<top||old>=top+8){farm_draw();return 1;}
+  fv_cat_draw_row(old,0,top);fv_cat_draw_row(sel,1,top);
+  if(fv_cat_is_toggle(old)!=fv_cat_is_toggle(sel))fv_cat_footer(sel);
+  fv_category_sync_sig();return 1;
+ }
+ if(k!=K_OK)return 1;
+ if(fv_cat<0){
+  if(sel<6){fv_cat=sel;farm_draw();return 1;}
+  if(sel==6){fv_cat=-2;fv_sel=0;fv_top=0;farm_draw();return 1;}
+  fv_sel=8;return 0; /* existing Distress screen, no action */
+ }
+ fv_sel=fv_categories[fv_cat].items[sel].old;
+ return 0;
+}
 
 static void draw_menu(void)
 {
@@ -619,9 +805,29 @@ static void draw_geofence(void)
 	}
 	char tr[36], *tp = put_s(tr, "Tracked radios: ");
 	tp = put_u(tp, (uint32_t)farm_gf_tracked_count(), 1, ' ');
-	put_s(tp, "  (* Save GPS)");
+	put_s(tp, "  1: PC zones");
 	gfx_text(&f_tiny, 14, 250, tr, C_DIM, C_CARD);
 	draw_softkeys("Change", "Back");
+}
+
+// PC-supplied local boundaries: independent of the older received-radio circle.
+static void draw_pc_geofence(void)
+{
+ fv19_header("PC Zones", "USB sync from Homestead PC");
+ int n=pg_count(), mismatch=pg_owner()&&pg_owner()!=radio_dmr_id_now();
+ const char *summary=(!pg_storage_ready()?"Storage locked":mismatch?"Radio ID changed":pg_paused()?"Paused until reboot":!n?"No zones loaded":!gps_zone_good()?"Waiting for GPS": "Local GPS enabled");
+ gfx_text_box(&f_small,8,67,SAFE_W-16,19,6,1,summary,(n&&gps_zone_good()&&!mismatch&&!pg_paused())?C_GREEN:C_DIM,C_BG);
+ for(int i=0;i<PG_ZONES;i++){
+   int y=88+i*37;char name[13];if(!pg_name(i,name)){gfx_text_box(&f_tiny,8,y,SAFE_W-16,35,6,10,"--",C_DIM,C_CARD);continue;}
+   int v=pg_state(i);const char *state=v==PG_INSIDE?"Inside":v==PG_OUTSIDE?"Outside":v==PG_EDGE?"At edge":"Unknown";
+   gfx_item_t it[2]={{&f_small,14,(int16_t)(y+4),C_TEXT,name},{&f_tiny,14,(int16_t)(y+21),v==PG_INSIDE?C_GREEN:v==PG_OUTSIDE?C_ORANGE:C_DIM,state}};
+   gfx_text_panel(8,y,SAFE_W-16,35,C_CARD,it,2);
+ }
+ int li,la;char last[32],nm[13];const char *note="3 good fixes to confirm";
+ if(pg_last(&li,&la)&&pg_name(li,nm)){char *p=put_s(last,la?"Last in: ":"Last out: ");put_s(p,nm);note=last;}
+ gfx_text_box(&f_tiny,8,240,SAFE_W-16,17,6,5,note,C_DIM,C_BG);
+ gfx_text_box(&f_tiny,8,257,SAFE_W-16,16,6,3,"GPS is advisory only",C_DIM,C_BG);
+ fv19_softkeys(pg_paused()?"Resume":"Pause","Back");
 }
 
 // ---- Feature 3: Last-5 Breadcrumb Trail ----
@@ -1125,6 +1331,7 @@ void farm_open(void)
 	farm_cov_init();
 	fv_mode = FV_MENU;
 	fv_sel = 0; fv_top = 0;
+	fv_cat=-1;fv_cat_sel=0;fv_cat_top=0;fv_help=0;memset(fv_cat_row,0,sizeof fv_cat_row);memset(fv_cat_scroll,0,sizeof fv_cat_scroll);
 	fv_cov_clr_arm = 0;
 	fv_distress_hold_ms = 0;
 	farm_draw();
@@ -2356,6 +2563,7 @@ void farm_draw(void)
 	farm_draw_raw();
 	fv_live_sig = fv_dry_sig();
 }
+static void fv_category_sync_sig(void) { fv_live_sig=fv_dry_sig(); }
 static void fv_live_redraw(void)		// a live screen drawn again only when something on it changed, over itself (no clear)
 {
 	uint32_t s = fv_dry_sig();
@@ -2366,9 +2574,10 @@ static void fv_live_redraw(void)		// a live screen drawn again only when somethi
 static void farm_draw_raw(void)
 {
 	switch (fv_mode) {
-	case FV_MENU:        draw_menu(); break;
+	case FV_MENU:        if(fv_cat==-2)draw_menu();else draw_category_menu(); break;
 	case FV_LINK:        draw_link(); break;
 	case FV_GEOFENCE:    draw_geofence(); break;
+	case FV_PC_GEOFENCE: draw_pc_geofence(); break;
 	case FV_BREADCRUMBS: draw_breadcrumbs(); break;
 	case FV_DISTRESS:    draw_distress(); break;
 	case FV_WAYPOINTS:   draw_waypoints(); break;
@@ -2602,6 +2811,7 @@ void farm_key(int k)
 	}
 	if (fv_mode == FV_MISSED) { missed_key(k); return; }
 	if (fv_mode == FV_MENU) {
+		if (fv_category_key(k)) return;
 		if (k == K_BACK) { ui_leave_app(); return; }
 		if (k == K_UP)   { fv_sel = (fv_sel + FV_MENU_N - 1) % FV_MENU_N; fv_live_redraw(); return; }
 		if (k == K_DOWN) { fv_sel = (fv_sel + 1) % FV_MENU_N; fv_live_redraw(); return; }
@@ -2618,7 +2828,7 @@ void farm_key(int k)
 			if (fv_sel == 34) {
 				farm_check_toggle(0x10);
 				gps_check_enable(!(farm_check_opts() & 0x10));
-				fv_live_redraw();
+				if(fv_cat==1)fv_category_refresh();else fv_live_redraw();
 				return;
 			}
 			if (fv_sel == 35) fv_fc_sel = 0;
@@ -2650,7 +2860,13 @@ void farm_key(int k)
 		return;
 	}
 
+	if (fv_mode == FV_PC_GEOFENCE) {
+		if(k==K_BACK){fv_mode=FV_GEOFENCE;farm_draw();}
+		else if(k==K_OK){pg_pause(!pg_paused());farm_draw();}
+		return;
+	}
 	if (fv_mode == FV_GEOFENCE) {
+		if(k==K_1){fv_mode=FV_PC_GEOFENCE;farm_draw();return;}
 		if (k == K_BACK) { fv_mode = FV_MENU; farm_draw(); return; }
 		if (k == K_UP)   { fv_gf_row = (fv_gf_row + 3) % 4; farm_draw(); return; }
 		if (k == K_DOWN) { fv_gf_row = (fv_gf_row + 1) % 4; farm_draw(); return; }
@@ -3581,6 +3797,7 @@ int farm_ui_missed_is_dark(void) { return fv_mc_dark; }
 
 void farm_ui_tick(uint32_t ms, int raw_key)
 {
+	pg_tick(ms,gps_zone_seq,gps_zone_good(),gps.lat_e5,gps.lon_e5,gps_error_m(),radio_dmr_id_now());
 	mc_sync_view();
 	int base = farm_parked_is_base();
 	if (!base) {
@@ -3928,8 +4145,12 @@ void farm_ui_tick(uint32_t ms, int raw_key)
 			ui_overlay_hold(4500);
 		}
 	}
+	if(!rv.tx&&!rv.rx&&!rv.scan&&!farm_emcon_is_on()&&!farm_sec_is_stunned()&&!farm_parked_is_locked()&&!ui_overlay_visible()&&ui_screen_current()!=S_PIN&&!farm_distress_rx_active(0,0,0)){
+		int z,arr;if(pg_take(&z,&arr)){char name[13],w[36];if(pg_name(z,name)){char *p=put_s(w,arr?"Entered: ":"Left: ");put_s(p,name);farm_soft_chime(arr?1400:950,arr?1850:750);toast_c(w,arr?C_GREEN:C_ORANGE);ui_overlay_hold(3500);}}
+	}
 	// 6. Live screen refreshes (Find Radio, Link Check, Distress countdown, Waypoint Guide, homestead14 views)
 	if (ui_is_app(A_FARM)) {
+		fv_category_refresh(); // Only the visible generic category status may have changed.
 		if (fv_mode == FV_FIND_LIVE) {
 			int hz = 0;
 			if (farm_find_take_pulse_beep(&hz)) {
@@ -3937,7 +4158,7 @@ void farm_ui_tick(uint32_t ms, int raw_key)
 				farm_draw();
 				fv_live_ms = 0;
 			} else if ((fv_live_ms += ms) >= 500u) { fv_live_ms = 0; fv_live_redraw(); }
-		} else if (fv_mode == FV_LINK || fv_mode == FV_DISTRESS || fv_mode == FV_WP_GUIDE || fv_mode == FV_REPLAY || fv_mode == FV_BATTERY || fv_mode == FV_RFI || fv_mode == FV_HOMING || fv_mode == FV_MOVE || fv_mode == FV_SPEED || fv_mode == FV_RANGE || fv_mode == FV_ROT || fv_mode == FV_DF || fv_mode == FV_MESH || fv_mode == FV_VRELAY || fv_mode == FV_GODARK || fv_mode == FV_REKEY || fv_mode == FV_REACH || fv_mode == FV_PARKED || fv_mode == FV_COMMAND || fv_mode == FV_RALLY || fv_mode == FV_SEC || fv_mode == FV_MISSED || fv_mode == FV_FLEETCHECK) {
+		} else if (fv_mode == FV_PC_GEOFENCE || fv_mode == FV_LINK || fv_mode == FV_DISTRESS || fv_mode == FV_WP_GUIDE || fv_mode == FV_REPLAY || fv_mode == FV_BATTERY || fv_mode == FV_RFI || fv_mode == FV_HOMING || fv_mode == FV_MOVE || fv_mode == FV_SPEED || fv_mode == FV_RANGE || fv_mode == FV_ROT || fv_mode == FV_DF || fv_mode == FV_MESH || fv_mode == FV_VRELAY || fv_mode == FV_GODARK || fv_mode == FV_REKEY || fv_mode == FV_REACH || fv_mode == FV_PARKED || fv_mode == FV_COMMAND || fv_mode == FV_RALLY || fv_mode == FV_SEC || fv_mode == FV_MISSED || fv_mode == FV_FLEETCHECK) {
 			if ((fv_live_ms += ms) >= 500u) { fv_live_ms = 0; fv_live_redraw(); }
 		}
 	}

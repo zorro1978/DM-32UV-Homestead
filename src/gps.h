@@ -66,6 +66,8 @@ int gps_set_time(int src, int year, int month, int day, int hour, int minute, in
 void gps_tick(uint32_t ms);	// APRS+: the fix expires when the module stops sending it
 int gps_best(int32_t *la, int32_t *lo);	// EA7JRS: the position to keep (the average when standing still a while); 0 none
 int gps_error_m(void);			// EA7JRS: the position's likely error in metres from the HDOP (0 not known)
+extern uint32_t gps_zone_seq; // accepted new RMC fixes, never increment on held/rejected fix
+int gps_zone_good(void);
 int gps_good(void);		// APRS+: a fix good enough to send (3D or 2D, HDOP 5 or better when it is told)
 
 // 1.8-homestead19e: GPS Truth Check
