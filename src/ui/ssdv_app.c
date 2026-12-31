@@ -47,8 +47,14 @@ static void sv_px(int x, int y, int w, int h, const color_t *px)	// an MCU to th
 	disp_window(SAFE_X + ox + x0, SAFE_Y + oy + y0, x1 - x0, y1 - y0);
 	for (int dy = y0; dy < y1; dy++) {
 		int sy = dy * den / num - y; if (sy >= h) sy = h - 1;
-		for (int dx = x0; dx < x1; dx++) { int sx = dx * den / num - x; if (sx >= w) sx = w - 1; row[dx - x0] = px[sy * w + sx]; }
-		disp_push(row, (uint32_t)(x1 - x0));
+		// #324: a narrow picture scales one MCU wider than row[32]. Send the scaled row in pieces of at most 32
+		// pixels; the display keeps writing where the last piece stopped, so the picture is the same.
+		for (int dx = x0; dx < x1; ) {
+			int n = x1 - dx; if (n > 32) n = 32;
+			for (int i = 0; i < n; i++) { int sx = (dx + i) * den / num - x; if (sx >= w) sx = w - 1; row[i] = px[sy * w + sx]; }
+			disp_push(row, (uint32_t)n);
+			dx += n;
+		}
 	}
 }
 static int sv_same(const ssdv_info_t *a, const ssdv_info_t *b)

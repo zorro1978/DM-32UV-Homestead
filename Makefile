@@ -103,6 +103,13 @@ test: sim
 	./build/knobsim | tail -1 | grep ": 0 of 12 clicks wrong"
 	gcc -O2 -Wall -Wextra -Wno-unused-parameter -Isrc -o build/aprs_test tests/aprs_test.c tests/aprs_fmt_test.c $(APRS_TEST) -lm
 	./build/aprs_test
+	# #324 #327: SSDV row chunks, automatic-answer limiter, fleet-only find beacon
+	gcc -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -o build/ssdv324_test tests/ssdv324_test.c
+	./build/ssdv324_test
+	gcc -O1 -w -ffunction-sections -fdata-sections -Wl,--gc-sections -Isrc -DFLEET0=1000001u -o build/fix327_test tests/fix327_test.c tests/dmr_host_c7.c src/farm.c src/crypt.c src/geo.c src/fmath.c src/fleetcheck.c src/conceal.c tests/homestead/fleet_contacts_stub.c -lm
+	./build/fix327_test
+	gcc -O1 -w -ffunction-sections -fdata-sections -Wl,--gc-sections -Isrc -DEMPTY_CONTACTS -o build/fix327_empty tests/fix327_test.c tests/dmr_host_c7.c src/farm.c src/crypt.c src/geo.c src/fmath.c src/fleetcheck.c src/conceal.c src/contacts.c -lm
+	./build/fix327_empty
 	# EA7JRS (PR #107): AX.25 S and U frames (15 bytes: SABM, UA, RR, DISC) through AX.25, FX.25 and IL2P
 	gcc -O2 -Wall -Wextra -Isrc -o build/ax25_short_test tests/ax25_short_test.c $(APRS_TEST)
 	./build/ax25_short_test

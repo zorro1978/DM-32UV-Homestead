@@ -434,6 +434,7 @@ void aprs_parse_info(const char *s, int n, aprs_pkt_t *p)
 	case '?': p->type = AP_QUERY; cpy(p->text, s, n, sizeof p->text); return;
 	case '$': nmea(p, s, n); return;
 	case '}': {					// third party: SRC>DST,PATH:info
+		if (p->third) break;			// #325: one level only; a wrapper inside a wrapper is not unwrapped again
 		const char *gt = 0, *co = 0;
 		for (int i = 1; i < n; i++) { if (s[i] == '>' && !gt) gt = s + i; if (s[i] == ':') { co = s + i; break; } }
 		if (!gt || !co || gt - (s + 1) > 9) break;

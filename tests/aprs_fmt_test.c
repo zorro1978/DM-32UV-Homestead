@@ -65,6 +65,9 @@ static void reading(void)
 	CHECK(P.type == AP_STATUS && !strcmp(P.text, "Net Control Center") && P.ts, "status '%s'", P.text);
 	parse("EA7JRS>APRS,TCPIP*:}EA7AAA>APRS,TCPIP,EA7JRS*:!4903.50N/07201.75W-Hi");
 	CHECK(P.third && !strcmp(P.src, "EA7AAA") && P.type == AP_POS && !strcmp(P.text, "Hi"), "third party '%s'", P.src);
+	// #325: a third-party wrapper inside a third-party wrapper is not unwrapped again
+	parse("EA7JRS>APRS,TCPIP*:}EA7AAA>APRS,TCPIP*:}EA7BBB>APRS:!4903.50N/07201.75W-Nested");
+	CHECK(P.third && !strcmp(P.src, "EA7AAA") && strcmp(P.src, "EA7BBB") != 0, "nested third party kept the first wrapper '%s' type %d", P.src, P.type);
 	parse("EA7JRS>APRS:$GPRMC,063909,A,3349.4302,N,11700.3721,W,43.022,89.3,291099,13.6,E*52");
 	CHECK(P.type == AP_POS && P.lat == 3382383 && P.lon == -11700620, "NMEA %d %d", P.lat, P.lon);
 	parse("EA7JRS>APRS:Beacon text !4903.50N/07201.75W-");

@@ -566,7 +566,8 @@ static void data_done(void)
 			if (data_src && data_src != dmr_my_id && un >= 5 && u[0] == 'W' && u[1] == 'X') {
 				if (for_me && u[2] == 'B' && un >= 6) {
 					uint8_t cmd = u[3];
-					if (cmd == 1 && !dup) { farm_ev_push('B', data_src, 1, 0); data_touch(); }
+					// #327: only a trusted fleet member may start the find beacon. Legacy WXB has no authentication, on any channel.
+					if (cmd == 1 && !dup && farm_fleet_is_trusted(data_src)) { farm_ev_push('B', data_src, 1, 0); data_touch(); }
 					else if (cmd == 2 && !dup) { farm_ev_push('b', data_src, 2, 0); data_touch(); }
 					else if (cmd == 3) { farm_ev_push('P', data_src, 3, 0); data_touch(); }
 				} else if (for_me && u[2] == 'S' && un >= 23 && u[3] == 0x14) {	// 1.8-homestead17: AES Speed Watch alert
@@ -608,7 +609,9 @@ static void data_done(void)
 						farm_ev_push_ex('S', data_src, code, got_gps, 0, spd, hdg, 0, 0);
 						dmr_farm_ev.batt_pct = bp; dmr_farm_ev.batt_weak = bw;
 						uint32_t now = board_ticks();
-						if (!stat_ack_to && (!stat_ack_sent || now - stat_ack_last_t >= 3000u * TICK_MS)) {
+						// #327: status ping replies only to trusted fleet members, on any channel
+						if (farm_fleet_is_trusted(data_src) &&
+						    !stat_ack_to && (!stat_ack_sent || now - stat_ack_last_t >= 3000u * TICK_MS)) {
 							stat_ack_to = data_src; stat_ack_at = now;
 							stat_ack_code = (uint8_t)(code | 0x80u); stat_ack_seq = seq;
 						}
@@ -1002,14 +1005,18 @@ static void data_done(void)
 								else if (t == 'Q' || t == 'P' || t == 'H' || t == 'G') mesh_is_ack = (fl & 2u) != 0;
 							}
 						}
-					} else if (t == 'S' && un >= 6) {
-						mesh_ok = 1;
-						mesh_mid = ((uint32_t)'S' << 16) | ((uint32_t)u[3] << 8) | u[4];
-						mesh_is_ack = (u[3] & 0x80u) != 0;
-					} else if (t == 'L' && un >= 5) {
-						mesh_ok = 1;
-						mesh_mid = ((uint32_t)'L' << 16) | ((uint32_t)u[3] << 8) | u[4];
-						mesh_is_ack = (u[3] & 0x80u) != 0;
+					} else if ((t == 'S' && un >= 6) || (t == 'L' && un >= 5)) {
+						// #327: legacy WXS/WXL are forwarded only for a trusted fleet sender, on any channel
+						if (farm_fleet_is_trusted(data_src)) {
+							mesh_ok = 1;
+							if (t == 'S') {
+								mesh_mid = ((uint32_t)'S' << 16) | ((uint32_t)u[3] << 8) | u[4];
+								mesh_is_ack = (u[3] & 0x80u) != 0;
+							} else {
+								mesh_mid = ((uint32_t)'L' << 16) | ((uint32_t)u[3] << 8) | u[4];
+								mesh_is_ack = (u[3] & 0x80u) != 0;
+							}
+						}
 					}
 				}
 				if (mesh_ok && mesh_mid) {
@@ -1720,6 +1727,30 @@ static int send_reply(uint32_t tx_hz, int power, const uint8_t *b10, uint8_t typ
 	irq_restore(p);
 	return 1;
 }
+// #327: one token bucket shared by the automatic DMR answers: dmr_reply_poll() (private-call Proceed, radio check,
+// call alert, confirmed-data ACK, Motorola text ACK) and the Call app's own check answer and busy reply.
+// Burst of 6, then one more every 2.5 s. A refused answer is dropped, not delayed. Distress and emergency traffic
+// does not use these paths, and nothing the user starts goes through here.
+#define AUTO_REPLY_BURST 6u
+#define AUTO_REPLY_REFILL_MS 2500u
+static uint32_t ar_tokens_milli = AUTO_REPLY_BURST * 1000u;
+static uint32_t ar_last;
+static uint8_t ar_seen;
+int dmr_auto_reply_allow(void)
+{
+	uint32_t now = board_ticks();
+	if (!ar_seen) { ar_seen = 1; ar_last = now; }
+	uint32_t dt = now - ar_last;
+	uint32_t add = (uint32_t)(((uint64_t)dt * 1000u) / (AUTO_REPLY_REFILL_MS * TICK_MS));
+	if (add) {
+		ar_tokens_milli += add;
+		if (ar_tokens_milli > AUTO_REPLY_BURST * 1000u) ar_tokens_milli = AUTO_REPLY_BURST * 1000u;
+		ar_last += (uint32_t)(((uint64_t)add * AUTO_REPLY_REFILL_MS * TICK_MS) / 1000u);
+	}
+	if (ar_tokens_milli < 1000u) return 0;
+	ar_tokens_milli -= 1000u;
+	return 1;
+}
 int dmr_reply_poll(uint32_t tx_hz, int power, int allowed)
 {
 	if (farm_emcon_is_on()) { rp_type = 0; tms_to = 0; return 0; }
@@ -1727,6 +1758,7 @@ int dmr_reply_poll(uint32_t tx_hz, int power, int allowed)
 	if (!rp_type && tms_to) {		// a Motorola text's acknowledgement: 00 03 BF 00 and its sequence number
 		if (!allowed || now - tms_at > 5000u * TICK_MS) { tms_to = 0; return 0; }
 		if (txing || now - last_burst_t < 70u * TICK_MS) return 0;
+		if (!dmr_auto_reply_allow()) { tms_to = 0; return 0; }	// #327
 		uint8_t a[6] = { 0x00, 0x03, 0xBF, 0x00, tms_seq, 0 }; int an = 5;
 		if (tms_hi) { a[1] = 0x04; a[4] = (uint8_t)(0x80 | tms_seq); a[5] = (uint8_t)(tms_hi << 5); an = 6; }
 		uint32_t to = tms_to; tms_to = 0;
@@ -1735,6 +1767,7 @@ int dmr_reply_poll(uint32_t tx_hz, int power, int allowed)
 	if (!rp_type) return 0;
 	if (!allowed || now - rp_at > 2000u * TICK_MS) { rp_type = 0; return 0; }
 	if (txing || now - last_burst_t < 70u * TICK_MS) return 0;
+	if (!dmr_auto_reply_allow()) { rp_type = 0; return 0; }	// #327
 	uint8_t b[10], t = rp_type;
 	for (int i = 0; i < 10; i++) b[i] = rp_b[i];
 	rp_type = 0;

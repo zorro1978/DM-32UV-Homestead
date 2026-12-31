@@ -481,7 +481,7 @@ void call_tick(uint32_t ms)
 			case 'R':
 				if (cl_state == CL_IN && from == cl_peer) cl_ring_at = 0;		// still ringing: keep ringing
 				else if (cl_state == CL_OUT && from == cl_peer) { cl_send('A'); cl_state = CL_TALK; cl_ms = 0; if (here) cl_call_draw(); }	// 1.8: both called each other: that is an answer
-				else if (in_call() && from != cl_peer) { uint32_t p = cl_peer; cl_peer = from; radio_call_signal(from, 'D'); cl_peer = p; }	// busy
+				else if (in_call() && from != cl_peer) { uint32_t p = cl_peer; cl_peer = from; if (dmr_auto_reply_allow()) radio_call_signal(from, 'D'); cl_peer = p; }	// busy (#327: shared automatic-answer limit)
 				else if (ui_screen_current() != S_PIN) {
 					// (1.8 test6: or still "in a call" with this same station: they hung up, that signal was lost, and
 					// now they call again. It was ignored: no call from them got through until a restart)
@@ -493,7 +493,7 @@ void call_tick(uint32_t ms)
 					here = 1;
 				}
 				break;
-			case 'P': if (!rv.tx && ui_setting(SET_DREPLY)->v == 0) radio_call_signal(from, 'Q'); break;	// a radio check (WaveX 1.4's): answered by itself, quietly (1.5: if DMR replies is on)
+			case 'P': if (!rv.tx && ui_setting(SET_DREPLY)->v == 0 && dmr_auto_reply_allow()) radio_call_signal(from, 'Q'); break;	// a radio check (WaveX 1.4's): answered by itself, quietly (1.5: if DMR replies is on)
 			case 'Q':
 				if (from == cl_check_id) { char w[80], *q = put_caller(w, from, 0); put_s(q, " answered"); ui_toast(w); cl_check_id = 0; }
 				break;

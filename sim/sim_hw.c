@@ -267,6 +267,7 @@ static int sim_atten; void rf_atten(int on) { sim_atten = on; } int rf_atten_on(
 void rf_fm_rx_db(int db) { (void)db; } void rf_trim_tenths(int t) { (void)t; } void c7_tone_level(uint8_t l) { (void)l; }
 dmr_ev_t dmr_ev; uint32_t dmr_my_id;
 void dmr_set_my_id(uint32_t id) { dmr_my_id = id; } void dmr_text_format(int f) { (void)f; }
+int dmr_auto_reply_allow(void) { return 1; }
 int dmr_reply_poll(uint32_t tx_hz, int power, int allowed) { (void)tx_hz; (void)power; (void)allowed; return 0; }
 int sim_checks; int dmr_send_check(uint32_t tx_hz, int power, uint32_t dst, int alert) { (void)tx_hz; (void)power; (void)dst; (void)alert; sim_checks++; return 1; }
 #include "../src/nxdn.h"

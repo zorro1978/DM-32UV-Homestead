@@ -11,9 +11,25 @@
 
 > **Built on WaveX.** This project is derived from [uv32-wavex/wavex-dm32](https://github.com/uv32-wavex/wavex-dm32) version 1.8, by the WaveX authors and contributors. It is licensed under the **GNU GPL-3.0**, the same license as upstream. The upstream README is kept as [docs/README-wavex-upstream.md](docs/README-wavex-upstream.md), and the upstream guide is in [docs/GUIDE.md](docs/GUIDE.md). Homestead is **not** an official WaveX release and is not supported by the WaveX project.
 
-Current version: **`1.8-homestead5`** · [![Ko-fi](https://img.shields.io/badge/Ko--fi-Support%20this%20project-FF5E5B?logo=ko-fi&logoColor=white)](https://ko-fi.com/zorro1978)
+Current version: **`1.8-homestead6`** · [![Ko-fi](https://img.shields.io/badge/Ko--fi-Support%20this%20project-FF5E5B?logo=ko-fi&logoColor=white)](https://ko-fi.com/zorro1978)
 
 ![Homestead feature screens](screenshots/field-ui-features.png)
+
+## What's new in homestead6
+
+Changes since 1.8-homestead5.
+
+### Bug fixes
+
+- **SSDV pictures:** Opening a small SSDV picture, such as 64x64, could write past the end of a buffer and corrupt memory. Each row is now drawn in safe pieces. Pictures look the same, and no extra memory is used. (Upstream WaveX #324)
+- **Nested APRS packets:** A third-party APRS packet wrapped inside another one is no longer unwrapped again, so a single crafted packet can't eat the radio's stack. Normal third-party packets work as before. (Upstream WaveX #325)
+
+### Security hardening (upstream WaveX #327)
+
+- **Automatic DMR answers are capped.** Replies the radio sends on its own (radio check, call alert, private-call setup, data and text acknowledgments, automatic busy and check replies) share one limit: a burst of 6, then one every 2.5 seconds. A stranger can't keep your radio transmitting. Distress traffic and anything you send yourself are never limited.
+- **Find Radio and Status Ping answer only your fleet.** Radios outside your fleet can no longer make your radio beacon or report its status and position. Your fleet radios still work with each other on clear and encrypted farm channels, and Fleet Check keeps working.
+- **Mesh only relays your fleet.** Older-style status and link messages are forwarded only from trusted fleet radios.
+- **An empty contact list no longer trusts everyone.** If a radio has no Private Call contacts, nobody is treated as a fleet member. Before, everybody was.
 
 ## What's new in homestead5
 
@@ -157,7 +173,7 @@ Takes about 10 minutes. You can't break the radio doing this. The part that lets
 - Baofeng's own firmware file for the DM-32 (a file ending in `.bin`). The installer pulls the digital voice part out of it, because we're not allowed to include that part ourselves.
 
 **Step 1: Download two files**
-From the [Releases page](https://github.com/zorro1978/DM-32UV-Homestead/releases/latest), download `dm32uv-homestead-v1.8-homestead5-installer.html` and `dm32-backup.html`. Save both somewhere easy to find, like your Desktop.
+From the [Releases page](https://github.com/zorro1978/DM-32UV-Homestead/releases/latest), download `dm32uv-homestead-v1.8-homestead6-installer.html` and `dm32-backup.html`. Save both somewhere easy to find, like your Desktop.
 
 **Step 2: Back up your radio (don't skip this)**
 1. Turn the radio on normally and plug in the cable.
@@ -175,8 +191,8 @@ If Baofeng CPS or CHIRP is open, close it. Only one program can use the cable at
 4. When the **green light** comes on, let go. The screen stays dark, and that's normal.
 
 **Step 5: Install**
-1. Double-click `dm32uv-homestead-v1.8-homestead5-installer.html` so it opens in Chrome or Edge.
-2. Under **1. Choose what to install**, keep **WaveX 1.8-homestead5** picked, then choose your Baofeng `.bin` file.
+1. Double-click `dm32uv-homestead-v1.8-homestead6-installer.html` so it opens in Chrome or Edge.
+2. Under **1. Choose what to install**, keep **WaveX 1.8-homestead6** picked, then choose your Baofeng `.bin` file.
 3. Tick the box that says you have a backup. Also tick the red box that says you understand this is beta software.
 4. Click **Connect and install**, then pick your cable from the list.
 5. Wait 1 to 2 minutes. **Don't unplug anything or turn off the radio** until it says it's done.
@@ -196,7 +212,7 @@ Turn the radio off, then back on. That's it. Your channels, contacts and keys ar
 ```sh
 sh tools/build-csky-toolchain.sh          # C-SKY GCC, installs to ~/tc
 make                                      # -> build/wavex-dm32.bin (no codec)
-python3 tools/make_flasher.py 1.8-homestead5   # -> build/wavex-dm32-installer.html
+python3 tools/make_flasher.py 1.8-homestead6   # -> build/wavex-dm32-installer.html
 make sim                                  # desktop simulator
 make test                                 # upstream WaveX tests on the PC
 ```

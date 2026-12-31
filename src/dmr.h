@@ -79,6 +79,7 @@ extern dmr_ev_t dmr_ev;						// acknowledged, P a radio check, Q our check answe
 extern uint32_t dmr_my_id;
 void dmr_set_my_id(uint32_t id);
 int dmr_reply_poll(uint32_t tx_hz, int power, int allowed);	// 1 if a reply went out now
+int dmr_auto_reply_allow(void);	// #327: 1 if an automatic answer may go out now (shared token bucket)
 int dmr_send_check(uint32_t tx_hz, int power, uint32_t dst, int alert);	// a standard radio check (0) or call alert (1)
 void dmr_text_format(int f);			// texts sent as 0 Standard (UDP 5016, UTF-16LE), 1 ETSI (UTF-16BE), 2 Motorola TMS (UDP 4007)
 int dmr_send_position(uint32_t tx_hz, int power, uint32_t gateway, uint32_t src, int32_t lat_e5, int32_t lon_e5);	// APRS over DMR (LRRP)

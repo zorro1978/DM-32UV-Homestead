@@ -1743,7 +1743,7 @@ int farm_fleet_is_member(uint32_t id)
 		if (c.id == id) return privs < FARM_FLEET_N ? privs : (FARM_FLEET_N - 1);
 		privs++;
 	}
-	return privs == 0 ? 0 : -1;
+	return -1;	// homestead6: no Private Call contacts means nobody is a fleet member (was: everyone)
 }
 
 void farm_guard_set_on(int on)
