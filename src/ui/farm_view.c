@@ -222,7 +222,7 @@ static void apply_night_backlight(int active)
 		backlight_set(12, 4, dim_off);
 	} else {
 		static const uint8_t lv[] = { 100, 75, 50, 25 };
-		backlight_set(lv[ui_setting(SET_BRIGHT)->v % 4], 6, dim_off);
+		backlight_set(lv[ui_setting(SET_BRIGHT)->v % 4], 15, dim_off);	// #330: same visible dim as Settings
 	}
 	backlight(1);
 }

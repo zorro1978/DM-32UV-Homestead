@@ -234,8 +234,23 @@ void wxtext_samples(const int16_t *x, int n)	// 8 kHz, flat discriminator audio
 }
 
 // ---- transmit: bits -> symbols for the physical layer ----
-#define QN 8192
-static uint8_t q[QN];
+// #333: a text over 25 characters is two 60-byte packets, 5,120 symbols each (10,240), plus padding to a
+// whole chunk. QN 8192 held only one and a bit, so the second packet wrapped and overwrote the first
+// packet's preamble and sync, and nothing arrived. Store four 2-bit symbols per byte: both packets fit,
+// and the buffer is smaller than the old 8 KB one.
+#define QN 10368
+static uint8_t q[QN / 4];
+static void q_put(uint32_t i, uint8_t d)
+{
+	uint32_t at = i % QN;
+	uint8_t sh = (uint8_t)((at & 3u) * 2u);
+	q[at >> 2] = (uint8_t)((q[at >> 2] & ~(3u << sh)) | ((d & 3u) << sh));
+}
+static uint8_t q_get(uint32_t i)
+{
+	uint32_t at = i % QN;
+	return (uint8_t)((q[at >> 2] >> ((at & 3u) * 2u)) & 3u);
+}
 static volatile uint32_t q_head, q_tail, q_last;
 static uint32_t frac;
 static void put_bit(int b)			// 4800 / 450 = 10 2/3 symbols a bit
@@ -243,7 +258,7 @@ static void put_bit(int b)			// 4800 / 450 = 10 2/3 symbols a bit
 	frac += 32;				// 3 bits = 32 symbols
 	int n = (int)(frac / 3); frac -= (uint32_t)n * 3;
 	uint8_t d = (uint8_t)((b ^ inv_tx) ? 1 : 3);	// +3 / -3
-	for (int k = 0; k < n; k++) q[(q_head++) % QN] = d;
+	for (int k = 0; k < n; k++) q_put(q_head++, d);
 }
 static void put_byte(uint8_t v) { for (int i = 7; i >= 0; i--) put_bit((v >> i) & 1); }
 static void put_bytes(const uint8_t *p, int n)	// in the order a BK4819 sends its FIFO words
@@ -263,13 +278,13 @@ static void packet(uint8_t *p)			// p[1..28] filled; the rest here
 static void tx_begin(void) { q_head = q_tail = q_last = 0; frac = 0; }
 static void tx_end(void)
 {
-	while (q_head % 144) { q[q_head % QN] = (uint8_t)((q_head & 2) ? 3 : 1); q_head++; }
+	while (q_head % 144) { q_put(q_head, (uint8_t)((q_head & 2) ? 3 : 1)); q_head++; }
 	q_last = q_head;
 }
 int wxtext_chunk(uint8_t out[36])
 {
 	if (q_head - q_tail < 144) return 0;
-	for (int i = 0; i < 36; i++) { uint8_t b = 0; for (int j = 0; j < 4; j++) b = (uint8_t)(b << 2 | q[(q_tail + (uint32_t)(4 * i + j)) % QN]); out[i] = b; }
+	for (int i = 0; i < 36; i++) { uint8_t b = 0; for (int j = 0; j < 4; j++) b = (uint8_t)(b << 2 | q_get(q_tail + (uint32_t)(4 * i + j))); out[i] = b; }
 	q_tail += 144;
 	return q_last && q_tail >= q_last ? 2 : 1;
 }

@@ -74,6 +74,9 @@ tnccd: | build
 test: sim
 	# 1.8 (#241): dual watch looks, the tone finder's channel, squelch per side; a waypoint at latitude -0.00001
 	sh tests/sides241_test.sh
+	# #333: FM texts over 25 characters must keep the first packet
+	gcc -O1 -w -Isrc -o build/wxtext_len_test tests/wxtext_len_test.c src/wxtext.c
+	./build/wxtext_len_test
 	sh tests/no_broadcast_test.sh
 	# 1.8-homestead5: Base Command Center
 	gcc -O1 -ffunction-sections -fdata-sections -Wl,--gc-sections -Isrc -o build/homestead19g_test tests/homestead19g_test.c src/farm.c src/crypt.c src/geo.c src/fmath.c tests/homestead/fleet_contacts_stub.c -lm

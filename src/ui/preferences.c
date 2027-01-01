@@ -359,7 +359,7 @@ ui_preference_effect_t ui_preferences_apply(int i, int restoring)	// a row's val
 	case SET_SHAREPOS: radio_set_c4fm_gps(v); break;	// EA7JRS: our position in C4FM too, and (PR #113) in M17's LSF
 	case SET_SLEEP: sleep11_set(v); if (v && !restoring) ui_toast("Sleep timer on"); break;
 	case SET_WDOG: if (!restoring) { if (v) wd_start(); else wd_stop(); } break;
-	case SET_BRIGHT: case SET_DIM: { static const uint8_t lv[] = { 100, 75, 50, 25 }; backlight_set(lv[settings[SET_BRIGHT].v % 4], 6, settings[SET_DIM].v == 2); backlight(1); break; }
+	case SET_BRIGHT: case SET_DIM: { static const uint8_t lv[] = { 100, 75, 50, 25 }; backlight_set(lv[settings[SET_BRIGHT].v % 4], 15, settings[SET_DIM].v == 2); backlight(1); break; }	// #330: 6% looked switched off; 15% is the lowest visible dim
 	case SET_TRIM: rf_trim_tenths(trim_tenths()); break;	// 1.5 (#67): in 0.1 ppm
 	case SET_WIDERX: rf_wide_rx(v); if (!restoring && v) ui_toast("Up to 1300 MHz, receive only"); break;
 	case SET_TONE: if (v || !settings[SET_DCS].v) radio_set_tone(ctcss[v]); break;
