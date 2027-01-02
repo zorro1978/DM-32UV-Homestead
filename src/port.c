@@ -106,7 +106,7 @@ static uint8_t kq[1024];
 static volatile uint32_t kq_h, kq_t;
 void port_kiss_ax25(const uint8_t *f, int n)
 {
-	if (port_mode() != PORT_KISS || n > 330) return;
+	if (port_mode() != PORT_KISS || n <= 0 || n > 330) return;
 	uint32_t need = (uint32_t)n * 2 + 4;
 	if (sizeof kq - (kq_h - kq_t) < need) return;
 	kq[kq_h++ % sizeof kq] = 0xC0; kq[kq_h++ % sizeof kq] = 0x00;
@@ -156,6 +156,7 @@ static uint8_t pc_reply_buf[1040]; // shared with bounded Dispatch response cons
 static void reply(uint8_t cmd, const uint8_t *p, int n)
 {
 	uint8_t *o = pc_reply_buf;		// 1.1: room for a 1024-byte part ('L', 'Z')
+	if (n < 0) n = 0;
 	if (n > 1030) n = 1030;
 	o[0] = 0xAB; o[1] = 0xCD; o[2] = cmd | 0x80; o[3] = (uint8_t)n; o[4] = (uint8_t)(n >> 8);
 	uint8_t s = o[2] + o[3] + o[4];

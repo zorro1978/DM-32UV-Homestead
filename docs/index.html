@@ -18,7 +18,7 @@
 <meta name="twitter:title" content="DM-32UV-Homestead Firmware for the Baofeng DM-32UV">
 <meta name="twitter:description" content="DM-32UV-Homestead Firmware is a free, GPL-3.0 fork of WaveX 1.8 for the Baofeng DM-32UV. Features, beginner install steps and a browser installer.">
 <meta name="twitter:image" content="https://zorro1978.github.io/DM-32UV-Homestead/img/og-image.png">
-<script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"DM-32UV-Homestead Firmware","applicationCategory":"Firmware","operatingSystem":"Baofeng DM-32UV","softwareVersion":"1.8-homestead8","license":"https://www.gnu.org/licenses/gpl-3.0.html","url":"https://zorro1978.github.io/DM-32UV-Homestead/","downloadUrl":"https://github.com/zorro1978/DM-32UV-Homestead/releases/tag/v1.8-homestead8","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"DM-32UV-Homestead Firmware","applicationCategory":"Firmware","operatingSystem":"Baofeng DM-32UV","softwareVersion":"1.8-homestead9","license":"https://www.gnu.org/licenses/gpl-3.0.html","url":"https://zorro1978.github.io/DM-32UV-Homestead/","downloadUrl":"https://github.com/zorro1978/DM-32UV-Homestead/releases/tag/v1.8-homestead9","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}}</script>
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="style.css">
 </head>
@@ -39,7 +39,7 @@
 
 <div class="hero" id="top">
   <div class="hero-inner">
-    <p class="eyebrow">Free firmware for the Baofeng DM-32UV &middot; Version 1.8-homestead8</p>
+    <p class="eyebrow">Free firmware for the Baofeng DM-32UV &middot; Version 1.8-homestead9</p>
     <h1>DM-32UV-Homestead Firmware</h1>
     <p class="pitch">An independent fork of WaveX 1.8 for the Baofeng DM-32UV handheld. It keeps everything WaveX does (DMR, P25, NXDN, YSF, M17, D-STAR, APRS, GPS and the rest) and turns a group of DM-32UVs into an off-grid fleet built for a farm, ranch or field team.</p>
     <ul class="pitch-list" style="text-align:left;max-width:46rem;margin:0.75rem auto;line-height:1.5;">
@@ -53,7 +53,7 @@
     <p class="pitch">Install it in your browser with one click, no software to download.</p>
     <p class="credit">Built on <a href="https://github.com/uv32-wavex/wavex-dm32">WaveX 1.8</a> by the WaveX authors and contributors. Homestead is not an official WaveX release.</p>
     <div class="buttons">
-      <a class="btn btn-primary" href="dm32uv-homestead-v1.8-homestead8-installer.html">Install in your browser</a>
+      <a class="btn btn-primary" href="dm32uv-homestead-v1.8-homestead9-installer.html">Install in your browser</a>
       <a class="btn btn-secondary" href="https://github.com/zorro1978/DM-32UV-Homestead/releases/latest">Download</a>
       <a class="btn btn-ghost" href="https://github.com/zorro1978/DM-32UV-Homestead">GitHub</a>
     </div>
@@ -64,6 +64,20 @@
 <main>
 
 <p class="exploit-warn" style="color:#c62828;font-weight:700;margin:0 0 12px;">&#9888; Known exploits in Baofeng&rsquo;s stock DM-32UV firmware: <a href="#baofeng-exploits" style="color:#c62828;text-decoration:underline;">read the warning</a>.</p>
+<section id="homestead9">
+<h2>What's new in homestead9</h2>
+<p><strong>This release comes from a full safety audit, covering not just the Homestead additions but the original WaveX code it's built on.</strong> I went through 62 buffers and parsers: the PC link, everything the radio receives over the air (APRS, DMR data, mesh packets, FM texts and the digital modes), GPS, the message lists and the text handling. On top of that, I threw more than 580,000 random and oversized inputs at the main parsers with memory checkers running. Nothing received over the air or from the PC could crash the radio. The few real bugs were in the GPS parser, and they're fixed below. Hopefully this is one of the last bug-fix releases and we can get back to features.</p>
+<h3>Bug fixes</h3>
+<ul>
+<li><strong>GPS: a cut-off coordinate could produce a garbage position.</strong> If the GPS chip sent a truncated latitude or longitude, the parser could read past the end of the field.</li>
+<li><strong>GPS: very long number fields could overflow.</strong> A number over 9 digits or an absurd speed reading could wrap around into nonsense values.</li>
+<li><strong>GPS: a very short sentence could be misread</strong> as the previous sentence type.</li>
+<li><strong>GPS satellites screen: negative values wrapped around,</strong> showing things like 251 dB signal or 246° elevation. They now read 0.</li>
+<li><strong>Extra safety checks</strong> on a message copy on the Home screen and on two length checks in the PC link.</li>
+</ul>
+<p>These fixes add only 368 bytes, change no memory use, and don't touch your settings, channels or keys.</p>
+</section>
+
 <section id="homestead8">
 <h2>What's new in homestead8</h2>
 <h3>Bug fixes</h3>
@@ -297,13 +311,13 @@
   <h2>How to install it (the easy way)</h2>
 
   <div class="hosted">
-    <p>The installer and the backup page are also on this website, so you can open them straight from here instead of downloading them: <a href="dm32uv-homestead-v1.8-homestead8-installer.html">open the installer</a> &middot; <a href="dm32-backup.html">open the backup page</a>. They are the same files as on the Releases page. Use Chrome or Edge on a computer.</p>
+    <p>The installer and the backup page are also on this website, so you can open them straight from here instead of downloading them: <a href="dm32uv-homestead-v1.8-homestead9-installer.html">open the installer</a> &middot; <a href="dm32-backup.html">open the backup page</a>. They are the same files as on the Releases page. Use Chrome or Edge on a computer.</p>
   </div>
 
   <ol class="steps">
     <li>
       <h3>Step 1: Download two files</h3>
-      <p>From the <a href="https://github.com/zorro1978/DM-32UV-Homestead/releases/latest">Releases page</a>, download <code>dm32uv-homestead-v1.8-homestead8-installer.html</code> and <code>dm32-backup.html</code>. Save both somewhere easy to find, like your Desktop.</p>
+      <p>From the <a href="https://github.com/zorro1978/DM-32UV-Homestead/releases/latest">Releases page</a>, download <code>dm32uv-homestead-v1.8-homestead9-installer.html</code> and <code>dm32-backup.html</code>. Save both somewhere easy to find, like your Desktop.</p>
     </li>
     <li>
       <h3>Step 2: Back up your radio (don&rsquo;t skip this)</h3>
@@ -330,8 +344,8 @@
     <li>
       <h3>Step 5: Install</h3>
       <ol>
-        <li>Double-click <code>dm32uv-homestead-v1.8-homestead8-installer.html</code> so it opens in Chrome or Edge.</li>
-        <li>Under <strong>1. Choose what to install</strong>, keep <strong>WaveX 1.8-homestead8</strong> picked, then choose your Baofeng <code>.bin</code> file.</li>
+        <li>Double-click <code>dm32uv-homestead-v1.8-homestead9-installer.html</code> so it opens in Chrome or Edge.</li>
+        <li>Under <strong>1. Choose what to install</strong>, keep <strong>WaveX 1.8-homestead9</strong> picked, then choose your Baofeng <code>.bin</code> file.</li>
         <li>Tick the box that says you have a backup. Also tick the red box that says you understand this is beta software.</li>
         <li>Click <strong>Connect and install</strong>, then pick your cable from the list.</li>
         <li>Wait 1 to 2 minutes. <strong>Don&rsquo;t unplug anything or turn off the radio</strong> until it says it&rsquo;s done.</li>

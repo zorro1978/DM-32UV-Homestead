@@ -530,7 +530,7 @@ void home_last_talker(void)
 		int hw = gfx_text_w(&f_tiny, hint);
 		const font_t *f = &f_small;
 		int room = SAFE_W - 18 - hw;
-		if (gfx_text_w(f, mb) <= room) strcpy(txt, mb);
+		if (gfx_text_w(f, mb) <= room) { strncpy(txt, mb, sizeof txt - 1); txt[sizeof txt - 1] = 0; }
 		else {
 			f = &f_tiny;
 			if (strlen(mb) < sizeof txt) { strcpy(txt, mb); fit_dots(f, txt, room); }

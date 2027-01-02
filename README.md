@@ -20,9 +20,23 @@ Install it in your browser with one click, no software to download.
 
 > **Built on WaveX.** This project is derived from [uv32-wavex/wavex-dm32](https://github.com/uv32-wavex/wavex-dm32) version 1.8, by the WaveX authors and contributors. It is licensed under the **GNU GPL-3.0**, the same license as upstream. The upstream README is kept as [docs/README-wavex-upstream.md](docs/README-wavex-upstream.md), and the upstream guide is in [docs/GUIDE.md](docs/GUIDE.md). Homestead is **not** an official WaveX release and is not supported by the WaveX project.
 
-Current version: **`1.8-homestead8`** · [![Ko-fi](https://img.shields.io/badge/Ko--fi-Support%20this%20project-FF5E5B?logo=ko-fi&logoColor=white)](https://ko-fi.com/zorro1978)
+Current version: **`1.8-homestead9`** · [![Ko-fi](https://img.shields.io/badge/Ko--fi-Support%20this%20project-FF5E5B?logo=ko-fi&logoColor=white)](https://ko-fi.com/zorro1978)
 
 ![Homestead feature screens](screenshots/field-ui-features.png)
+
+## What's new in homestead9
+
+**This release comes from a full safety audit, covering not just the Homestead additions but the original WaveX code it's built on.** I went through 62 buffers and parsers: the PC link, everything the radio receives over the air (APRS, DMR data, mesh packets, FM texts and the digital modes), GPS, the message lists and the text handling. On top of that, I threw more than 580,000 random and oversized inputs at the main parsers with memory checkers running. Nothing received over the air or from the PC could crash the radio. The few real bugs were in the GPS parser, and they're fixed below. Hopefully this is one of the last bug-fix releases and we can get back to features.
+
+### Bug fixes
+
+- **GPS: a cut-off coordinate could produce a garbage position.** If the GPS chip sent a truncated latitude or longitude, the parser could read past the end of the field.
+- **GPS: very long number fields could overflow.** A number over 9 digits or an absurd speed reading could wrap around into nonsense values.
+- **GPS: a very short sentence could be misread** as the previous sentence type.
+- **GPS satellites screen: negative values wrapped around,** showing things like 251 dB signal or 246° elevation. They now read 0.
+- **Extra safety checks** on a message copy on the Home screen and on two length checks in the PC link.
+
+These fixes add only 368 bytes, change no memory use, and don't touch your settings, channels or keys.
 
 ## What's new in homestead8
 
@@ -239,7 +253,7 @@ Takes about 10 minutes. You can't break the radio doing this. The part that lets
 - Baofeng's own firmware file for the DM-32 (a file ending in `.bin`). The installer pulls the digital voice part out of it, because we're not allowed to include that part ourselves.
 
 **Step 1: Download two files**
-From the [Releases page](https://github.com/zorro1978/DM-32UV-Homestead/releases/latest), download `dm32uv-homestead-v1.8-homestead8-installer.html` and `dm32-backup.html`. Save both somewhere easy to find, like your Desktop.
+From the [Releases page](https://github.com/zorro1978/DM-32UV-Homestead/releases/latest), download `dm32uv-homestead-v1.8-homestead9-installer.html` and `dm32-backup.html`. Save both somewhere easy to find, like your Desktop.
 
 **Step 2: Back up your radio (don't skip this)**
 1. Turn the radio on normally and plug in the cable.
@@ -257,8 +271,8 @@ If Baofeng CPS or CHIRP is open, close it. Only one program can use the cable at
 4. When the **green light** comes on, let go. The screen stays dark, and that's normal.
 
 **Step 5: Install**
-1. Double-click `dm32uv-homestead-v1.8-homestead8-installer.html` so it opens in Chrome or Edge.
-2. Under **1. Choose what to install**, keep **WaveX 1.8-homestead8** picked, then choose your Baofeng `.bin` file.
+1. Double-click `dm32uv-homestead-v1.8-homestead9-installer.html` so it opens in Chrome or Edge.
+2. Under **1. Choose what to install**, keep **WaveX 1.8-homestead9** picked, then choose your Baofeng `.bin` file.
 3. Tick the box that says you have a backup. Also tick the red box that says you understand this is beta software.
 4. Click **Connect and install**, then pick your cable from the list.
 5. Wait 1 to 2 minutes. **Don't unplug anything or turn off the radio** until it says it's done.
@@ -278,7 +292,7 @@ Turn the radio off, then back on. That's it. Your channels, contacts and keys ar
 ```sh
 sh tools/build-csky-toolchain.sh          # C-SKY GCC, installs to ~/tc
 make                                      # -> build/wavex-dm32.bin (no codec)
-python3 tools/make_flasher.py 1.8-homestead8   # -> build/wavex-dm32-installer.html
+python3 tools/make_flasher.py 1.8-homestead9   # -> build/wavex-dm32-installer.html
 make sim                                  # desktop simulator
 make test                                 # upstream WaveX tests on the PC
 ```

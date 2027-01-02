@@ -35,25 +35,34 @@ static int field(const char *s, int i, char *out, int n)
 
 static int32_t num(const char *s, int *frac_digits)	// "123.45" -> 12345, 2
 {
-	int32_t v = 0; int neg = 0, f = -1;
+	int64_t v = 0; int neg = 0, f = -1;
 	if (*s == '-') { neg = 1; s++; }
 	for (; *s; s++) {
-		if (*s == '.') { f = 0; continue; }
+		if (*s == '.') { if (f < 0) f = 0; continue; }
 		if (*s < '0' || *s > '9') break;
-		v = v * 10 + (*s - '0');
-		if (f >= 0) f++;
+		if (v <= 999999999LL) {
+			v = v * 10 + (*s - '0');
+			if (f >= 0) f++;
+		} else if (f < 0) {
+			v = 2147483647LL;
+		}
 	}
 	if (frac_digits) *frac_digits = f < 0 ? 0 : f;
-	return neg ? -v : v;
+	if (v > 2147483647LL) v = 2147483647LL;
+	return neg ? (int32_t)-v : (int32_t)v;
 }
 
 static int32_t scale(const char *s, int digits)	// a decimal number times 10^digits
 {
 	int f;
-	int32_t v = num(s, &f);
-	while (f < digits) { v *= 10; f++; }
+	int64_t v = num(s, &f);
+	while (f < digits) {
+		if (v > 214748364LL) { v = 2147483647LL; break; }
+		if (v < -214748364LL) { v = -2147483647LL; break; }
+		v *= 10; f++;
+	}
 	while (f > digits) { v /= 10; f--; }
-	return v;
+	return (int32_t)v;
 }
 
 // "4042.1234" and "N" -> degrees x 100000
@@ -61,7 +70,12 @@ static int32_t coord(const char *s, const char *hemi, int deg_digits)
 {
 	if (!*s) return 0;
 	int32_t d = 0;
-	for (int i = 0; i < deg_digits && s[i]; i++) d = d * 10 + (s[i] - '0');
+	int i = 0;
+	for (; i < deg_digits && s[i]; i++) {
+		if (s[i] < '0' || s[i] > '9') return 0;
+		d = d * 10 + (s[i] - '0');
+	}
+	if (i < deg_digits) return 0;
 	int32_t min_e5 = scale(s + deg_digits, 5);		// minutes x 100000
 	int32_t v = d * 100000 + min_e5 / 60;
 	return (*hemi == 'S' || *hemi == 'W') ? -v : v;
@@ -112,7 +126,7 @@ static void sat_seen(uint8_t sys, int prn, int el, int az, int snr)
 	else if (snr) { for (int i = 0; i < gps.nsat; i++) if (!gps.sat[i].snr) { s = &gps.sat[i]; break; } }	// full: a heard one before a silent one
 	if (!s) return;
 	s->sys = (uint8_t)(sys | (s->prn == prn ? s->sys & GPS_SAT_USED : 0));
-	s->prn = (uint8_t)prn; s->elev = (uint8_t)(el > 90 ? 90 : el); s->az = (uint16_t)(az % 360); s->snr = (uint8_t)(snr > 99 ? 99 : snr); s->ttl = SAT_TTL;
+	s->prn = (uint8_t)prn; s->elev = (uint8_t)(el < 0 ? 0 : el > 90 ? 90 : el); s->az = (uint16_t)(az < 0 ? 0 : az % 360); s->snr = (uint8_t)(snr < 0 ? 0 : snr > 99 ? 99 : snr); s->ttl = SAT_TTL;
 	gps.in_view = gps.nsat;
 }
 
@@ -226,7 +240,7 @@ static void parse(void)
 	char *star = 0;
 	uint8_t x = 0;
 	for (char *p = line + 1; *p; p++) { if (*p == '*') { star = p; break; } x ^= (uint8_t)*p; }
-	if (!star || hexv(star[1]) < 0 || hexv(star[2]) < 0 || x != (hexv(star[1]) << 4 | hexv(star[2]))) { gps.bad++; return; }
+	if (!star || (star - line) < 6 || hexv(star[1]) < 0 || hexv(star[2]) < 0 || x != (hexv(star[1]) << 4 | hexv(star[2]))) { gps.bad++; return; }
 	gps.sentences++;
 	quiet_ms = 0;
 	const char *type = line + 3;	// after "$GP"
@@ -260,7 +274,8 @@ static void parse(void)
 			field(line, 4, g, sizeof g); int zone_coords=geo_coord_ok(f,g,2,85); gps.lat_e5 = coord(f, g, 2);
 			field(line, 5, f, sizeof f); field(line, 6, g, sizeof g); zone_coords=zone_coords&&geo_coord_ok(f,g,3,180); gps.lon_e5 = coord(f, g, 3);
 			field(line, 7, f, sizeof f);
-			uint16_t v = (uint16_t)(scale(f, 1) * 1852 / 1000);	// knots -> km/h
+			int64_t vs = (int64_t)scale(f, 1) * 1852 / 1000;	// knots -> km/h
+			uint16_t v = (uint16_t)(vs < 0 ? 0 : vs > 65535 ? 65535 : vs);
 			if (v < 15) v = 0;					// under 1.5 km/h: standing still
 			gps.speed_kmh10 = v;
 			if (v && field(line, 8, f, sizeof f)) { gps.course10 = (uint16_t)scale(f, 1); gps.have_course = 1; }	// (stopped: the course it had)
